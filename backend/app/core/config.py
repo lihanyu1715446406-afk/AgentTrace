@@ -52,6 +52,26 @@ class Settings(BaseSettings):
     max_execution_seconds: int = 300
     max_reflection_rounds: int = 3
 
+    # Evaluation Center：独立评审模型（与被测 Agent 解耦）
+    evaluation_judge_model: str = "deepseek-chat"
+    evaluation_judge_api_key: str = ""
+    evaluation_judge_base_url: str = ""
+    evaluation_judge_timeout_seconds: int = 60
+
+    # 评测成本估算（USD / 1M tokens）；未知模型沿用该价格并标注为估算值
+    evaluation_input_price_per_mtok: float = 0.27
+    evaluation_output_price_per_mtok: float = 1.10
+
+    # 性能与成本维度的默认归一化目标
+    evaluation_latency_target_ms: int = 5000
+    evaluation_latency_max_ms: int = 30000
+    evaluation_p95_target_ms: int = 8000
+    evaluation_p95_max_ms: int = 45000
+    evaluation_tokens_target: int = 3000
+    evaluation_tokens_max: int = 20000
+    evaluation_cost_target: float = 0.001
+    evaluation_cost_max: float = 0.02
+
     @property
     def database_url(self) -> str:
         """SQLAlchemy 异步连接串（asyncpg 驱动）。"""

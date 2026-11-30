@@ -6,6 +6,7 @@ import uuid
 
 from sqlalchemy import select
 
+from ..core.text import lexical_tokens
 from ..models import MemoryRecord
 from .base import BaseRepository
 
@@ -59,8 +60,15 @@ class MemoryRecordRepository(BaseRepository):
         memory_type: str | None = None,
         limit: int = 5,
     ) -> list[MemoryRecord]:
-        """按关键词检索记忆（PG ``ILIKE``，大小写不敏感，按创建时间倒序）。"""
-        pattern = f"%{query.strip()}%"
+        """按关键词检索记忆。
+
+        先做整句 ``ILIKE``（保持旧行为）；整句不命中时，退回英文词 + 中文双字
+        重叠度排序，解决自然语言问句与记忆内容不会连续重合的问题。
+        """
+        normalized = query.strip()
+        if not normalized:
+            return []
+        pattern = f"%{normalized}%"
         stmt = select(MemoryRecord).where(
             MemoryRecord.project_id == project_id,
             MemoryRecord.content.ilike(pattern),
@@ -68,5 +76,18 @@ class MemoryRecordRepository(BaseRepository):
         if memory_type is not None:
             stmt = stmt.where(MemoryRecord.memory_type == memory_type)
         stmt = stmt.order_by(MemoryRecord.created_at.desc()).limit(limit)
-        result = await self.session.execute(stmt)
-        return list(result.scalars().all())
+        exact = list((await self.session.execute(stmt)).scalars().all())
+        if exact:
+            return exact
+
+        candidates = await self.list_by_project(project_id, memory_type, limit=200)
+        query_tokens = lexical_tokens(normalized)
+        if not query_tokens:
+            return []
+        scored: list[tuple[float, MemoryRecord]] = []
+        for memory in candidates:
+            overlap = len(query_tokens & lexical_tokens(memory.content))
+            if overlap:
+                scored.append((overlap / len(query_tokens), memory))
+        scored.sort(key=lambda item: (item[0], item[1].created_at), reverse=True)
+        return [memory for _, memory in scored[:limit]]

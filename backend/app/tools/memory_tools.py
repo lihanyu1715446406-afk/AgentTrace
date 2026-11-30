@@ -15,22 +15,33 @@ class MemorySearchInput(BaseModel):
     """memory_search 工具入参。"""
 
     query: str = Field(description="要检索的历史经历/知识的关键词")
-    project_id: str = Field(description="项目 ID（UUID 字符串）")
+    project_id: str | None = Field(
+        default=None, description="项目 ID（UUID 字符串）；评测场景可预设项目"
+    )
     memory_type: str | None = Field(
         default=None, description="记忆类型过滤：EPISODIC / SEMANTIC / PROCEDURAL（可选）"
     )
     top_k: int = Field(default=5, ge=1, le=20, description="返回的最相关记忆条数")
 
 
-def build_memory_search_tool(manager: MemoryManager) -> StructuredTool:
-    """构建 memory_search 工具：检索历史记忆（情景/语义），返回带出处的记忆列表。"""
+def build_memory_search_tool(
+    manager: MemoryManager, *, default_project_id: str | None = None
+) -> StructuredTool:
+    """构建 memory_search 工具：检索历史记忆（情景/语义），返回带出处的记忆列表。
+
+    ``default_project_id`` 供评测器绑定被测项目，避免让 Agent 猜测项目 ID。
+    """
 
     async def _search(
         query: str,
-        project_id: str,
+        project_id: str | None = None,
         memory_type: str | None = None,
         top_k: int = 5,
     ) -> str:
+        resolved_project_id = project_id or default_project_id
+        if not resolved_project_id:
+            return json.dumps({"error": "必须提供 project_id"}, ensure_ascii=False)
+        project_id = resolved_project_id
         mtype: MemoryType | None = None
         if memory_type:
             try:

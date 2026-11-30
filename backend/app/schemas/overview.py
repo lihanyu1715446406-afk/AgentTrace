@@ -25,6 +25,17 @@ class RecentTrace(BaseModel):
     duration_ms: int | None
 
 
+class DailyStat(BaseModel):
+    """按天聚合的调用量、状态分布与成本（用于趋势图）。"""
+
+    date: str
+    trace_count: int
+    success_count: int
+    failed_count: int
+    token_count: int
+    cost: float | None
+
+
 class Overview(BaseModel):
     """Overview 页所需的全局指标聚合。"""
 
@@ -36,3 +47,4 @@ class Overview(BaseModel):
     total_cost: float | None
     cost_by_model: list[CostByModel]
     recent_traces: list[RecentTrace]
+    daily: list[DailyStat]

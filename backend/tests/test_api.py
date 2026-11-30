@@ -98,6 +98,11 @@ async def test_overview_endpoint(seeded, session_factory):
         assert data["total_tokens"] == 650
         assert data["total_cost"] is not None
         assert len(data["recent_traces"]) == 2
+        assert len(data["daily"]) == 30
+        assert sum(day["trace_count"] for day in data["daily"]) == 2
+        assert sum(day["success_count"] for day in data["daily"]) == 1
+        assert sum(day["failed_count"] for day in data["daily"]) == 1
+        assert sum(day["token_count"] for day in data["daily"]) == 650
     finally:
         app.dependency_overrides.clear()
 
