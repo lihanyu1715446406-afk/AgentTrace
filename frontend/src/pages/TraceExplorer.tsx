@@ -1,50 +1,74 @@
-import { useEffect, useState } from "react";
-import { Alert, Button, Card, Input, Select, Space, Table, Tag } from "antd";
-import { Link } from "react-router-dom";
+import { useMemo, useState } from "react";
+import { Button, Card, Input, Select, Space, Table, Tooltip } from "antd";
+import { CopyOutlined, ReloadOutlined, SearchOutlined } from "@ant-design/icons";
+import { Link, useNavigate } from "react-router-dom";
 import { apiGet } from "../api/client";
+import { useAsync } from "../hooks/useAsync";
+import { useProject } from "../context/ProjectContext";
 import {
-  getApiKey,
-  getProjectId,
-  setApiKey,
-  setProjectId,
-} from "../apiKey";
-import type { ProjectRead, TraceSummary } from "../types";
+  EmptyState,
+  LoadingSkeleton,
+  PageError,
+} from "../components/PageState";
+import { PageHeader } from "../components/PageHeader";
+import { StatusBadge } from "../components/StatusTag";
+import { TimeText } from "../components/TimeText";
+import { useToast } from "../components/ToastNotification";
+import { formatDuration } from "../utils/format";
+import type { TraceSummary } from "../types";
 
-function fmtTime(v: string): string {
-  const d = new Date(v);
-  return Number.isNaN(d.getTime()) ? v : d.toLocaleString();
+const STATUS_OPTIONS = [
+  { value: "all", label: "全部状态" },
+  { value: "success", label: "成功" },
+  { value: "failed", label: "失败" },
+  { value: "running", label: "运行中" },
+];
+
+function matchesStatus(trace: TraceSummary, status: string): boolean {
+  if (status === "all") return true;
+  if (status === "failed") return trace.status === "failed" || trace.status === "error";
+  return trace.status === status;
+}
+
+function isFailed(status: string): boolean {
+  return status === "failed" || status === "error";
 }
 
 export default function TraceExplorer() {
-  const [projects, setProjects] = useState<ProjectRead[]>([]);
-  const [projectId, setProjectIdState] = useState<string>(getProjectId());
-  const [apiKey, setApiKeyState] = useState<string>(getApiKey());
-  const [traces, setTraces] = useState<TraceSummary[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { projectId, apiKey, ready, openSettings } = useProject();
+  const { message } = useToast();
+  const navigate = useNavigate();
+  const [search, setSearch] = useState("");
+  const [status, setStatus] = useState("all");
 
-  useEffect(() => {
-    apiGet<ProjectRead[]>("/projects")
-      .then(setProjects)
-      .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
-  }, []);
+  const { data, loading, error, reload } = useAsync<TraceSummary[]>(
+    () =>
+      apiGet<TraceSummary[]>(
+        `/traces?project_id=${encodeURIComponent(projectId)}`,
+        { "X-API-Key": apiKey }
+      ),
+    [projectId, apiKey],
+    { enabled: ready }
+  );
 
-  const loadTraces = () => {
-    if (!projectId || !apiKey) {
-      setError("请先选择项目并填写 API Key");
-      return;
+  const traces = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return (data ?? []).filter(
+      (t) =>
+        matchesStatus(t, status) &&
+        (q === "" ||
+          t.name.toLowerCase().includes(q) ||
+          t.trace_id.toLowerCase().includes(q))
+    );
+  }, [data, search, status]);
+
+  const copyId = async (traceId: string) => {
+    try {
+      await navigator.clipboard.writeText(traceId);
+      message.success("已复制 Trace ID");
+    } catch {
+      message.error("复制失败，请手动选中复制");
     }
-    setProjectId(projectId);
-    setApiKey(apiKey);
-    setLoading(true);
-    setError(null);
-    apiGet<TraceSummary[]>(
-      `/traces?project_id=${encodeURIComponent(projectId)}`,
-      { "X-API-Key": apiKey }
-    )
-      .then(setTraces)
-      .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
-      .finally(() => setLoading(false));
   };
 
   const columns = [
@@ -52,57 +76,165 @@ export default function TraceExplorer() {
       title: "Trace ID",
       dataIndex: "trace_id",
       key: "trace_id",
-      render: (v: string) => <Link to={`/traces/${v}`}>{v}</Link>,
+      width: 220,
+      render: (v: string) => (
+        <div className="id-cell">
+          <Link
+            to={`/traces/${v}`}
+            className="id-cell__text tnum mono"
+            title={v}
+            onClick={(e) => e.stopPropagation()}
+          >
+            {v}
+          </Link>
+          <Tooltip title="复制 Trace ID">
+            <Button
+              type="text"
+              size="small"
+              className="copy-btn"
+              icon={<CopyOutlined />}
+              aria-label={`复制 Trace ID ${v}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                void copyId(v);
+              }}
+            />
+          </Tooltip>
+        </div>
+      ),
     },
-    { title: "名称", dataIndex: "name", key: "name" },
+    { title: "名称", dataIndex: "name", key: "name", ellipsis: true },
     {
       title: "状态",
       dataIndex: "status",
       key: "status",
-      render: (s: string) => (
-        <Tag color={s === "success" ? "green" : "red"}>{s}</Tag>
-      ),
+      width: 100,
+      render: (s: string) => <StatusBadge status={s} />,
     },
     {
       title: "开始时间",
       dataIndex: "started_at",
       key: "started_at",
-      render: (v: string) => fmtTime(v),
+      width: 130,
+      sorter: (a: TraceSummary, b: TraceSummary) =>
+        Date.parse(a.started_at) - Date.parse(b.started_at),
+      defaultSortOrder: "descend" as const,
+      render: (v: string) => <TimeText value={v} />,
     },
-    { title: "耗时(ms)", dataIndex: "duration_ms", key: "duration_ms" },
+    {
+      title: "耗时",
+      dataIndex: "duration_ms",
+      key: "duration_ms",
+      width: 110,
+      align: "right" as const,
+      sorter: (a: TraceSummary, b: TraceSummary) =>
+        (a.duration_ms ?? 0) - (b.duration_ms ?? 0),
+      render: (v: number | null) => formatDuration(v),
+    },
   ];
 
+  if (!ready) {
+    return (
+      <div>
+        <PageHeader
+          title="Trace 浏览器"
+          description="浏览当前项目最近采集的 Trace 与执行状态。"
+        />
+        <Card>
+          <EmptyState
+            title="先连接一个项目"
+            description="在右上角选择项目并填写 API Key，即可浏览已采集的 Trace。"
+            action={
+              <Button type="primary" onClick={openSettings}>
+                配置连接
+              </Button>
+            }
+          />
+        </Card>
+      </div>
+    );
+  }
+
+  if (loading && !data) return <LoadingSkeleton preset="table" rows={7} />;
+
+  if (error) {
+    const hint = error.includes("401")
+      ? "API Key 与所选项目不匹配，请在右上角重新配置。"
+      : error;
+    return (
+      <div>
+        <PageHeader title="Trace 浏览器" />
+        <PageError message={hint} onRetry={reload} />
+      </div>
+    );
+  }
+
   return (
-    <Card title="Trace 浏览器">
-      <Space style={{ marginBottom: 16 }} wrap>
-        <Select
-          placeholder="选择项目"
-          style={{ width: 240 }}
-          value={projectId || undefined}
-          onChange={(v: string) => setProjectIdState(v)}
-          options={projects.map((p) => ({
-            value: p.project_id,
-            label: `${p.name} (${p.project_id.slice(0, 8)}…)`,
-          }))}
-        />
-        <Input.Password
-          placeholder="项目 API Key（创建项目时返回的一次性明文 Key）"
-          value={apiKey}
-          onChange={(e) => setApiKeyState(e.target.value)}
-          style={{ width: 380 }}
-        />
-        <Button type="primary" loading={loading} onClick={loadTraces}>
-          加载 Traces
-        </Button>
-      </Space>
-      {error && <Alert type="error" message={error} style={{ marginBottom: 16 }} />}
-      <Table<TraceSummary>
-        rowKey="trace_id"
-        columns={columns}
-        dataSource={traces}
-        pagination={{ pageSize: 20 }}
-        size="small"
+    <div>
+      <PageHeader
+        title="Trace 浏览器"
+        description="点击任意行进入详情，也可用行尾的复制按钮快速取走 Trace ID。"
+        extra={
+          <Button icon={<ReloadOutlined />} loading={loading} onClick={reload}>
+            刷新
+          </Button>
+        }
       />
-    </Card>
+
+      <Card>
+        <div className="explorer-toolbar">
+          <Input
+            allowClear
+            prefix={<SearchOutlined style={{ color: "var(--at-muted)" }} />}
+            placeholder="按名称或 Trace ID 搜索"
+            className="explorer-toolbar__search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+          <Select
+            style={{ width: 140 }}
+            value={status}
+            onChange={setStatus}
+            options={STATUS_OPTIONS}
+            aria-label="状态筛选"
+          />
+          <span className="muted-inline tnum">
+            共 {traces.length} 条
+            {data && traces.length !== data.length ? `（全部 ${data.length} 条）` : ""}
+          </span>
+        </div>
+
+        <Table<TraceSummary>
+          rowKey="trace_id"
+          className="clickable-table"
+          columns={columns}
+          dataSource={traces}
+          onRow={(record) => ({
+            onClick: () => navigate(`/traces/${record.trace_id}`),
+          })}
+          rowClassName={(record) => (isFailed(record.status) ? "trace-row--failed" : "")}
+          pagination={{
+            pageSize: 20,
+            showSizeChanger: true,
+            pageSizeOptions: [20, 50, 100],
+            showTotal: (total) => `共 ${total} 条`,
+          }}
+          size="small"
+          scroll={{ x: 720 }}
+          locale={{
+            emptyText: (
+              <EmptyState
+                title={data && data.length > 0 ? "没有匹配的 Trace" : "还没有 Trace"}
+                description={
+                  data && data.length > 0
+                    ? "试试清空搜索条件或切换状态筛选。"
+                    : "SDK 采集到数据后会自动出现在这里。"
+                }
+              />
+            ),
+          }}
+        />
+      </Card>
+    </div>
   );
 }

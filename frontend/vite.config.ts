@@ -18,13 +18,20 @@ export default defineConfig({
   },
   build: {
     // 依赖分包：React 路由 / Ant Design / ECharts 拆成独立 chunk。
-    // echarts 仅 Overview 页使用，配合路由懒加载做到按需加载。
+    // 只按模块路径归组，不把 echarts 入口写死，保证按需注册的 echarts/core 生效。
     rollupOptions: {
       output: {
-        manualChunks: {
-          react: ["react", "react-dom", "react-router-dom"],
-          antd: ["antd", "@ant-design/icons"],
-          echarts: ["echarts", "echarts-for-react"],
+        manualChunks(id) {
+          if (!id.includes("node_modules")) return;
+          if (/[\\/]node_modules[\\/](echarts|zrender|echarts-for-react)[\\/]/.test(id)) {
+            return "echarts";
+          }
+          if (/[\\/]node_modules[\\/](react|react-dom|react-router|react-router-dom|scheduler)[\\/]/.test(id)) {
+            return "react";
+          }
+          if (/[\\/]node_modules[\\/](antd|@ant-design|rc-[^\\/]+|dayjs)[\\/]/.test(id)) {
+            return "antd";
+          }
         },
       },
     },

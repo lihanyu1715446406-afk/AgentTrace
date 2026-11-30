@@ -14,24 +14,43 @@ export class ApiError extends Error {
   }
 }
 
+/** 供下载/新窗口打开等场景拼出完整 API 地址 */
+export function apiUrl(path: string): string {
+  return `${API_BASE}${path}`;
+}
+
 async function parseError(resp: Response): Promise<never> {
   let detail = resp.statusText;
   try {
     const text = await resp.text();
-    if (text) detail = text;
+    if (text) {
+      // FastAPI 错误体通常是 {"detail": "..."}，取出可读信息而不是整段 JSON
+      try {
+        const data = JSON.parse(text) as { detail?: unknown };
+        detail = typeof data.detail === "string" ? data.detail : text;
+      } catch {
+        detail = text;
+      }
+    }
   } catch {
     // 忽略响应体读取失败
   }
-  throw new ApiError(resp.status, detail);
+  throw new ApiError(resp.status, `${resp.status} ${detail}`.trim());
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const resp = await fetch(`${API_BASE}${path}`, init);
+  if (!resp.ok) await parseError(resp);
+  if (resp.status === 204) return undefined as T;
+  const text = await resp.text();
+  return (text ? JSON.parse(text) : undefined) as T;
 }
 
 export async function apiGet<T>(
   path: string,
   headers?: Record<string, string>
 ): Promise<T> {
-  const resp = await fetch(`${API_BASE}${path}`, { headers });
-  if (!resp.ok) await parseError(resp);
-  return (await resp.json()) as T;
+  return request<T>(path, { headers });
 }
 
 export async function apiPost<T>(
@@ -39,11 +58,28 @@ export async function apiPost<T>(
   body: unknown,
   headers?: Record<string, string>
 ): Promise<T> {
-  const resp = await fetch(`${API_BASE}${path}`, {
+  return request<T>(path, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...headers },
     body: JSON.stringify(body),
   });
-  if (!resp.ok) await parseError(resp);
-  return (await resp.json()) as T;
+}
+
+export async function apiPatch<T>(
+  path: string,
+  body: unknown,
+  headers?: Record<string, string>
+): Promise<T> {
+  return request<T>(path, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", ...headers },
+    body: JSON.stringify(body),
+  });
+}
+
+export async function apiDelete(
+  path: string,
+  headers?: Record<string, string>
+): Promise<void> {
+  await request<void>(path, { method: "DELETE", headers });
 }
