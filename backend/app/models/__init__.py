@@ -2,6 +2,12 @@
 
 from .base import Base
 from .diagnostic import DiagnosticFinding, DiagnosticTask
+from .evaluation_center import (
+    EvaluationCase,
+    EvaluationCaseResult,
+    EvaluationDataset,
+    EvaluationTask,
+)
 from .knowledge_document import KnowledgeDocument
 from .memory_record import MemoryRecord
 from .project import Project
@@ -16,6 +22,10 @@ __all__ = [
     "TokenUsage",
     "DiagnosticTask",
     "DiagnosticFinding",
+    "EvaluationDataset",
+    "EvaluationCase",
+    "EvaluationTask",
+    "EvaluationCaseResult",
     "KnowledgeDocument",
     "MemoryRecord",
 ]

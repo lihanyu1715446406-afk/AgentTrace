@@ -60,3 +60,4 @@ class PlanResult(BaseModel):
     plan: ExecutionPlan | None
     step_results: list[StepResult]
     final_report: str
+    replan_count: int = 0

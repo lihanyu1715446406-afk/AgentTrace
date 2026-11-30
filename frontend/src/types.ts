@@ -15,6 +15,15 @@ export interface RecentTrace {
   duration_ms: number | null;
 }
 
+export interface DailyStat {
+  date: string;
+  trace_count: number;
+  success_count: number;
+  failed_count: number;
+  token_count: number;
+  cost: number | string | null;
+}
+
 export interface Overview {
   total_traces: number;
   failed_traces: number;
@@ -24,6 +33,7 @@ export interface Overview {
   total_cost: number | null;
   cost_by_model: CostByModel[];
   recent_traces: RecentTrace[];
+  daily: DailyStat[];
 }
 
 export interface ProjectRead {
@@ -62,7 +72,7 @@ export interface TokenUsage {
   prompt_tokens: number;
   completion_tokens: number;
   total_tokens: number;
-  estimated_cost: number | null;
+  estimated_cost: number | string | null;
   currency: string;
 }
 
@@ -71,14 +81,15 @@ export interface ModelCost {
   prompt_tokens: number;
   completion_tokens: number;
   total_tokens: number;
-  estimated_cost: number | null;
+  // Decimal 聚合值可能被 JSON 序列化为字符串
+  estimated_cost: number | string | null;
 }
 
 export interface CostSummary {
   total_prompt_tokens: number;
   total_completion_tokens: number;
   total_tokens: number;
-  total_cost: number | null;
+  total_cost: number | string | null;
   by_model: ModelCost[];
 }
 

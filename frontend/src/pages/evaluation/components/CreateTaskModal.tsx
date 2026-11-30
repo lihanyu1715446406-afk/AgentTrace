@@ -1,0 +1,326 @@
+import { useEffect, useRef, useState } from "react";
+import {
+  Alert,
+  Button,
+  Col,
+  Divider,
+  Form,
+  Input,
+  InputNumber,
+  Modal,
+  Row,
+  Select,
+  Switch,
+  Typography,
+} from "antd";
+import { useProject } from "../../../context/ProjectContext";
+import {
+  createEvaluationTask,
+  startEvaluationTask,
+} from "../../../api/evaluation";
+import type {
+  AgentCatalogItem,
+  DatasetSummary,
+} from "../../../types/evaluation";
+import {
+  DIMENSION_KEYS,
+  DIMENSION_LABELS,
+  DEFAULT_DIMENSION_WEIGHTS,
+  TOOL_OPTIONS,
+} from "../../../types/evaluation";
+
+interface CreateTaskForm {
+  name: string;
+  dataset_id: string;
+  agent_kind: string;
+  agent_version: string;
+  agent_model: string;
+  tool_names: string[];
+  dimension_weights: Record<string, number>;
+  pass_threshold: number;
+  enable_llm_judge: boolean;
+  judge_model: string;
+  judge_min_confidence: number;
+  case_timeout_seconds: number;
+  max_retries: number;
+}
+
+const { Text } = Typography;
+
+export function CreateTaskModal({
+  open,
+  onClose,
+  onCreated,
+  datasets,
+  agents,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onCreated: (taskId: string) => void;
+  datasets: DatasetSummary[];
+  agents: AgentCatalogItem[];
+}) {
+  const [form] = Form.useForm<CreateTaskForm>();
+  const { projectId, projectName, ready, openSettings } = useProject();
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const startNowRef = useRef(false);
+  const watchedWeights = Form.useWatch("dimension_weights", form) as
+    | Record<string, number>
+    | undefined;
+  const weightSum = DIMENSION_KEYS.reduce(
+    (sum, key) => sum + (Number(watchedWeights?.[key]) || 0),
+    0
+  );
+
+  useEffect(() => {
+    if (!open) return;
+    form.setFieldsValue({
+      name: `评测任务 ${new Date().toLocaleDateString()}`,
+      dataset_id: datasets[0]?.dataset_id ?? "",
+      agent_kind: "multi_agent",
+      agent_version: "v1",
+      agent_model: "deepseek-chat",
+      tool_names: ["trace_query", "span_query", "cost_analysis"],
+      dimension_weights: { ...DEFAULT_DIMENSION_WEIGHTS },
+      pass_threshold: 60,
+      enable_llm_judge: true,
+      judge_model: "deepseek-chat",
+      judge_min_confidence: 0.5,
+      case_timeout_seconds: 120,
+      max_retries: 0,
+    });
+    setError(null);
+  }, [datasets, form, open]);
+
+  const submit = (startNow: boolean) => {
+    startNowRef.current = startNow;
+    form.submit();
+  };
+
+  const onFinish = async (values: CreateTaskForm) => {
+    setError(null);
+    if (!ready || !projectId) {
+      setError("请先在右上角连接项目并填写 API Key");
+      return;
+    }
+    const total = DIMENSION_KEYS.reduce(
+      (sum, key) => sum + (Number(values.dimension_weights?.[key]) || 0),
+      0
+    );
+    if (Math.abs(total - 100) > 0.01) {
+      setError(`维度权重总和必须为 100，当前为 ${total}`);
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const task = await createEvaluationTask({
+        name: values.name,
+        project_id: projectId,
+        dataset_id: values.dataset_id,
+        agent_kind: values.agent_kind,
+        agent_version: values.agent_version,
+        agent_model: values.agent_model,
+        tool_names: values.tool_names,
+        dimension_weights: values.dimension_weights,
+        pass_threshold: values.pass_threshold,
+        enable_llm_judge: values.enable_llm_judge,
+        judge_model: values.judge_model,
+        judge_min_confidence: values.judge_min_confidence,
+        case_timeout_seconds: values.case_timeout_seconds,
+        max_retries: values.max_retries,
+      });
+      if (startNowRef.current) {
+        await startEvaluationTask(task.task_id);
+      }
+      onCreated(task.task_id);
+      onClose();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <Modal
+      open={open}
+      title="新建评测任务"
+      width={760}
+      rootClassName="eval-form-modal"
+      onCancel={onClose}
+      footer={[
+        <Button key="cancel" onClick={onClose}>
+          取消
+        </Button>,
+        <Button key="create" onClick={() => submit(false)} loading={submitting}>
+          创建
+        </Button>,
+        <Button
+          key="start"
+          type="primary"
+          onClick={() => submit(true)}
+          loading={submitting}
+          disabled={!ready}
+        >
+          创建并启动
+        </Button>,
+      ]}
+      styles={{ body: { maxHeight: "70vh", overflowY: "auto", paddingTop: 12 } }}
+    >
+      {!ready && (
+        <Alert
+          type="warning"
+          showIcon
+          message="需要先连接项目"
+          description="评测任务要在真实项目上执行，并写入 Trace 证据。"
+          action={
+            <Button size="small" onClick={openSettings}>
+              配置连接
+            </Button>
+          }
+          style={{ marginBottom: 12 }}
+        />
+      )}
+      {datasets.length === 0 && (
+        <Alert
+          type="info"
+          showIcon
+          message="还没有评测数据集"
+          description="先在「数据集」页创建数据集，或一键导入标准评测集。"
+          style={{ marginBottom: 12 }}
+        />
+      )}
+      {error && (
+        <Alert type="error" showIcon message={error} style={{ marginBottom: 12 }} />
+      )}
+
+      <Form form={form} layout="vertical" onFinish={onFinish}>
+        <Divider orientation="left" plain>
+          基本信息
+        </Divider>
+        <Row gutter={16}>
+          <Col span={12}>
+            <Form.Item
+              name="name"
+              label="任务名称"
+              rules={[{ required: true, message: "请输入任务名称" }]}
+            >
+              <Input placeholder="例如：诊断 Agent v2 回归评测" />
+            </Form.Item>
+          </Col>
+          <Col span={12}>
+            <Form.Item
+              name="dataset_id"
+              label="评测数据集"
+              rules={[{ required: true, message: "请选择数据集" }]}
+            >
+              <Select
+                placeholder="选择数据集"
+                options={datasets.map((dataset) => ({
+                  value: dataset.dataset_id,
+                  label: `${dataset.name}（${dataset.case_count} 条）`,
+                }))}
+              />
+            </Form.Item>
+          </Col>
+          <Col span={8}>
+            <Form.Item name="agent_kind" label="被测 Agent" rules={[{ required: true }]}>
+              <Select
+                options={agents.map((agent) => ({
+                  value: agent.kind,
+                  label: agent.label,
+                }))}
+              />
+            </Form.Item>
+          </Col>
+          <Col span={8}>
+            <Form.Item name="agent_version" label="版本标签" rules={[{ required: true }]}>
+              <Input placeholder="v1 / prompt-v2" />
+            </Form.Item>
+          </Col>
+          <Col span={8}>
+            <Form.Item name="agent_model" label="被测模型" rules={[{ required: true }]}>
+              <Input placeholder="deepseek-chat" />
+            </Form.Item>
+          </Col>
+          <Col span={24}>
+            <Text type="secondary" style={{ fontSize: 12 }}>
+              当前项目：{projectName ?? "未选择"}
+            </Text>
+          </Col>
+        </Row>
+
+        <Divider orientation="left" plain>
+          评分权重
+        </Divider>
+        <Row gutter={[12, 0]}>
+          {DIMENSION_KEYS.map((key) => (
+            <Col span={8} key={key}>
+              <Form.Item
+                name={["dimension_weights", key]}
+                label={DIMENSION_LABELS[key]}
+              >
+                <InputNumber min={0} max={100} style={{ width: "100%" }} />
+              </Form.Item>
+            </Col>
+          ))}
+        </Row>
+        <Text
+          style={{ fontSize: 12 }}
+          type={Math.abs(weightSum - 100) <= 0.01 ? "secondary" : "danger"}
+        >
+          权重合计：{weightSum.toFixed(0)} / 100
+          {Math.abs(weightSum - 100) > 0.01 ? "（必须为 100）" : ""}
+        </Text>
+
+        <Divider orientation="left" plain>
+          评审与执行
+        </Divider>
+        <Row gutter={16}>
+          <Col span={8}>
+            <Form.Item name="enable_llm_judge" label="LLM 评审" valuePropName="checked">
+              <Switch />
+            </Form.Item>
+          </Col>
+          <Col span={8}>
+            <Form.Item name="judge_model" label="评审模型">
+              <Input placeholder="deepseek-chat" />
+            </Form.Item>
+          </Col>
+          <Col span={8}>
+            <Form.Item name="judge_min_confidence" label="最低置信度">
+              <InputNumber min={0} max={1} step={0.05} style={{ width: "100%" }} />
+            </Form.Item>
+          </Col>
+          <Col span={8}>
+            <Form.Item name="pass_threshold" label="及格阈值">
+              <InputNumber min={0} max={100} style={{ width: "100%" }} />
+            </Form.Item>
+          </Col>
+          <Col span={8}>
+            <Form.Item name="case_timeout_seconds" label="单用例超时（秒）">
+              <InputNumber min={5} max={1800} style={{ width: "100%" }} />
+            </Form.Item>
+          </Col>
+          <Col span={8}>
+            <Form.Item name="max_retries" label="失败重试次数">
+              <InputNumber min={0} max={3} style={{ width: "100%" }} />
+            </Form.Item>
+          </Col>
+        </Row>
+
+        <Divider orientation="left" plain>
+          工具
+        </Divider>
+        <Form.Item name="tool_names" label="允许 Agent 使用的工具">
+          <Select mode="multiple" options={TOOL_OPTIONS} />
+        </Form.Item>
+        <Text type="secondary" style={{ fontSize: 12 }}>
+          knowledge_search / memory_search 需要 Qdrant、Embedding 或记忆库可用；
+          不可用时对应维度会标记为 N/A，不会伪造分数。
+        </Text>
+      </Form>
+    </Modal>
+  );
+}

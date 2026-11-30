@@ -44,6 +44,8 @@ AgentTrace 是一个基于 **Multi-Agent** 的 AI Agent **自主诊断与优化�
 
 ✅ **M0~M8 已全部完成**（见 [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md)）。
 
+✅ **Evaluation Center（新增）**：可管理数据集、异步批量评测、七维评分、独立 LLM 评审、真实 Trace 证据、版本对比。见 [docs/14-Evaluation-Center/](docs/14-Evaluation-Center/README.md)。
+
 ## 系统架构
 
 ```mermaid
@@ -81,7 +83,7 @@ flowchart LR
 | 总览 | 全局指标、模型 Token 占比、最近 Trace |
 | Trace 浏览器 | 按项目 + API Key 查询 Trace 列表 |
 | Trace 详情 | spans + token 用量 |
-| 评估 | 标准测试集与指标 |
+| 评估中心 | 七维评分、评测任务/数据集、真实 Trace 证据、版本对比 |
 | 知识库 | 知识库文档列表 |
 
 ![总览](docs/images/overview.png)
@@ -90,9 +92,40 @@ flowchart LR
 
 ![Trace 详情](docs/images/trace-detail.png)
 
-![评估](docs/images/evaluation.png)
+![评估中心](docs/images/eval-dashboard.png)
+
+![评测报告](docs/images/eval-report.png)
+
+![版本对比](docs/images/eval-compare.png)
 
 ![知识库](docs/images/knowledge.png)
+
+## Evaluation Center
+
+在既有 Trace/诊断/RAG/Memory 能力上新增的独立评测系统：
+
+- **数据集管理**：数据集/用例 CRUD，正常/异常/边界场景，JSON/CSV 导入导出，一键导入标准评测集。
+- **异步批量评测**：选择 Agent（ReAct / Planning / Multi-Agent）、版本、模型、工具与权重；支持启动/暂停/恢复/取消、进度跟踪。
+- **七维评分**：任务完成、工具调用、规划推理、RAG、记忆、性能与成本、稳定性；缺失证据标记 N/A 并重新归一化，绝不当 0 分。
+- **RAG/Memory 真实评测**：标准集含 3 条知识库/记忆用例；知识检索优先向量，embedding 不可用时回落到真实知识文档的关键词检索；Memory 使用真实记忆记录。ReAct 运行中 RAG/Memory 已实际参与评分。
+- **独立 LLM 评审**：评审模型与被测 Agent 解耦，输出分数 + 置信度 + 理由；评审失败/低置信度自动降级为 N/A。
+- **真实证据**：每条用例写入真实 Trace/Span/TokenUsage，报告里的 Trace ID 直接跳现有瀑布图。
+- **报告与对比**：综合分、通过率、维度得分、失败原因、AI 优化建议；同数据集 + 同权重才可对比，支持历史趋势（综合分/耗时/成本）。
+- **Markdown 导出**：任务详情页一键下载报告，包含总览、七维得分、性能与成本、失败原因、优化建议与逐用例结果，便于归档和分享。
+
+快速体验：
+
+```bash
+# 后端启动后，导入标准评测集（幂等）
+curl -X POST http://localhost:8000/evaluation/datasets/seed-standard
+
+# 打开 http://localhost:5173/evaluation
+# 右上角连接 demo-project / agt_demo_key
+# 数据集 → 导入标准评测集；评测任务 → 新建评测 → 创建并启动
+# 完成后进入任务详情，可查看七维报告并「下载 Markdown 报告」
+```
+
+完整架构、数据库、API 与测试报告见 [docs/14-Evaluation-Center/](docs/14-Evaluation-Center/README.md)。
 
 ## 技术栈
 
@@ -103,9 +136,9 @@ Python 3.12 · LangGraph · LangChain · FastAPI · SQLAlchemy(asyncio) · Postg
 - **采集（SDK）**：`sdk/agenttrace/` 无侵入埋点，采集 Trace / Span / Token 用量，异步 HTTP 上报（API Key 鉴权，服务端只存哈希）。
 - **诊断（Multi-Agent）**：Planning → Multi-Agent（Supervisor + Trace/Error/Cost 分析 + Report Agent）→ Reflection → Evaluation。
 - **检索（RAG + 记忆）**：Qdrant 向量检索（RAG）+ PostgreSQL 长期记忆（Episodic / Semantic / Procedural，含语义去重与巩固）。
-- **反思与评估**：证据检查、一致性检查、有限重分析；标准测试集 + 自动化评估 + LLM-as-a-Judge。
+- **反思与评估**：证据检查、一致性检查、有限重分析；Evaluation Center 提供数据集、异步批量评测、七维评分、独立 LLM 评审、报告、版本对比与 Markdown 导出。
 - **开放（REST + MCP）**：REST API 供 SDK / Dashboard 使用；MCP Server 把只读诊断工具开放给其他 Agent。
-- **展示（Dashboard）**：React Dashboard 六页（总览 / Trace 浏览器 / Trace 详情 / AI 诊断 / 知识库 / 评估）。
+- **展示（Dashboard）**：React Dashboard（总览 / Trace 浏览器 / Trace 详情 / AI 诊断 / 知识库 / Evaluation Center）。
 
 ## 技术亮点
 
@@ -126,7 +159,7 @@ agenttrace/
 ├── mcp_server/         MCP Server（只读诊断工具）
 ├── frontend/           React Dashboard（Vite + AntD + ECharts）
 ├── scripts/            演示脚本（seed / sdk_demo / mcp_client_demo / diagnose / memory / reflection / eval 等）
-├── docs/               项目规划 + 开发进度
+├── docs/               项目规划 + 开发进度 + Evaluation Center 文档
 ├── docker-compose.yml  一键部署
 └── pyproject.toml      uv 项目配置
 ```
@@ -152,7 +185,10 @@ uv run python scripts/seed_demo_data.py
 # 6. 启动后端
 uv run python -m uvicorn backend.app.main:app --reload
 
-# 7. 启动前端 Dashboard（另开终端）
+# 7. 导入标准评测集（后端启动后，另开终端；幂等）
+curl -X POST http://localhost:8000/evaluation/datasets/seed-standard
+
+# 8. 启动前端 Dashboard（另开终端）
 cd frontend && npm install && npm run dev
 ```
 
@@ -276,7 +312,19 @@ docker compose up -d --build
 | GET | `/overview` | 无 | 全局指标聚合 |
 | POST | `/diagnose` | 无 | AI 综合诊断（Multi-Agent） |
 | GET | `/knowledge` | 无 | 列出知识库文档 |
-| GET | `/evaluation/dataset` | 无 | 标准测试集与指标 |
+| GET | `/evaluation/dataset` | 无 | 兼容 M6：内存标准集与指标 |
+| GET | `/evaluation/dashboard` | 无 | Evaluation Center 总览 |
+| GET/POST | `/evaluation/datasets` | 无 | 数据集列表 / 创建 |
+| POST | `/evaluation/datasets/seed-standard` | 无 | 幂等导入标准评测集 |
+| GET/POST | `/evaluation/datasets/{id}/cases` | 无 | 用例列表 / 新增 |
+| POST | `/evaluation/datasets/{id}/import` | 无 | JSON/CSV 导入用例 |
+| GET | `/evaluation/datasets/{id}/export` | 无 | JSON/CSV 导出用例 |
+| POST | `/evaluation/tasks` | 无 | 创建评测任务 |
+| POST | `/evaluation/tasks/{id}/start` | 无 | 启动/暂停/恢复/取消 |
+| GET | `/evaluation/tasks/{id}/report` | 无 | 评测报告 |
+| GET | `/evaluation/tasks/{id}/export` | 无 | 下载 Markdown 评测报告 |
+| GET | `/evaluation/comparison` | 无 | 版本对比（同数据集/同权重才可比） |
+| GET | `/evaluation/trend` | 无 | 历史综合分/耗时/成本趋势 |
 
 > `POST /projects` 返回的一次性明文 API Key 用于 SDK 上报与 `/traces` 查询；服务端只存哈希。
 
@@ -329,10 +377,14 @@ uv run pre-commit run --all-files        # 提交前检查
 
 | 项 | 结果 |
 |---|---|
-| pytest | ✅ 79 passed |
-| ruff | ✅ All checks passed |
-| mypy | ✅ 0 errors（133 files） |
-| 前端构建 | ✅ `npm run build` 通过（6 页面 chunk + 3 vendor chunk） |
+| pytest | ✅ 90 passed（含 Evaluation Center 11 项） |
+| ruff / ruff format | ✅ All checks passed / 169 files formatted |
+| mypy | ✅ 0 errors（152 files） |
+| 前端类型检查 | ✅ `tsc --noEmit` 通过 |
+| 前端构建 | ✅ `npm run build` 通过（页面级 chunk + 3 vendor chunk） |
+| 真实评测 | ✅ Planning 5 条：89.84 / 100%；ReAct 8 条（含 RAG/Memory）：92.31 / 100%，RAG 77.81、Memory 83.33；Trace 均来自真实 DeepSeek 调用 |
+
+Evaluation Center 详细测试报告：[docs/14-Evaluation-Center/TEST_REPORT.md](docs/14-Evaluation-Center/TEST_REPORT.md)。
 
 ## 环境变量
 
@@ -342,11 +394,15 @@ uv run pre-commit run --all-files        # 提交前检查
 - `SILICONFLOW_API_KEY` / `SILICONFLOW_EMBEDDING_MODEL` — Embedding（RAG）
 - `POSTGRES_*` — 数据库连接
 - `QDRANT_URL` — 向量库
+- `EVALUATION_JUDGE_MODEL` — 评测评审模型（默认 `deepseek-chat`，与 Agent 解耦）
+- `EVALUATION_JUDGE_API_KEY` / `EVALUATION_JUDGE_BASE_URL` — 可选，独立评审供应商；留空回落 DeepSeek
+- `EVALUATION_INPUT_PRICE_PER_MTOK` / `EVALUATION_OUTPUT_PRICE_PER_MTOK` — 成本估算价格（USD / 1M tokens）
 
 ## 文档
 
 - 项目规划：[docs/00-项目规划/](docs/00-项目规划/)
 - 开发进度：[docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md)
+- Evaluation Center：[架构说明](docs/14-Evaluation-Center/README.md) · [学习文档](docs/14-Evaluation-Center/LEARNING.md) · [数据库](docs/14-Evaluation-Center/DATABASE.md) · [API](docs/14-Evaluation-Center/API.md) · [测试报告](docs/14-Evaluation-Center/TEST_REPORT.md)
 
 ## License
 

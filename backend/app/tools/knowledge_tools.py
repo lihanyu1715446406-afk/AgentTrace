@@ -35,7 +35,11 @@ def build_knowledge_search_tool(retriever: KnowledgeRetriever) -> StructuredTool
             source=source,
         )
         return json.dumps(
-            {"query": query, "hits": [h.model_dump(mode="json") for h in hits]},
+            {
+                "query": query,
+                "hits": [h.model_dump(mode="json") for h in hits],
+                "retrieval_mode": getattr(retriever, "last_mode", "vector"),
+            },
             ensure_ascii=False,
         )
 

@@ -4,9 +4,9 @@
 
 ## 当前状态
 
-- **当前里程碑**：M8（MCP + 工程化）——✅ 验收通过（ruff + pytest 已通过）
-- **整体阶段**：M0~M8 全部完成，项目收官；5 项遗留优化全部完成并验证（后端 ruff/pytest/mypy 全绿 + 前端构建通过 + pre-commit 已装）
-- **最后更新**：2026-11-20
+- **当前里程碑**：M8（MCP + 工程化）——✅ 验收通过；**Evaluation Center（M9）**——✅ 已交付（2026-11-30）
+- **整体阶段**：M0~M8 + Evaluation Center 全部完成；5 项遗留优化全部完成并验证（后端 ruff/pytest/mypy 全绿 + 前端构建通过 + pre-commit 已装）
+- **最后更新**：2026-11-30
 
 ## 里程碑进度
 
@@ -21,6 +21,44 @@
 | M6 | Reflection + Evaluation | ✅ 已完成（验收通过） |
 | M7 | SDK 与数据采集 | ✅ 已完成（验收通过） |
 | M8 | MCP + 工程化 | ✅ 已完成（验收通过） |
+| M9 | Evaluation Center（新增） | ✅ 已完成（2026-11-30，真实评测跑通） |
+
+## Evaluation Center（M9，2026-11-30）
+
+**目标**：在既有 Trace / Agent / RAG / Memory 能力上，新增可管理数据集、异步批量评测、七维评分、独立 LLM 评审、报告与版本对比的完整系统。
+
+### 交付内容
+
+- **数据层**：`evaluation_datasets` / `evaluation_cases` / `evaluation_tasks` / `evaluation_case_results` 四张表；迁移 `536c996f9610_evaluation_center.py`。
+- **数据集**：CRUD、正常/异常/边界场景、工具参数/事实/计划/RAG 文档/Memory 关键词等证据锚点、JSON/CSV 导入导出、标准集一键导入。
+- **任务**：创建 / 启动 / 暂停 / 恢复 / 取消；进度轮询；逐用例超时与重试；重启中断复位。
+- **评测引擎**：复用 ReAct / Planning / Multi-Agent；LLM 回调 + 工具包装采集真实证据；每条用例写入真实 Trace/Span/TokenUsage。
+- **七维评分**：Task Completion / Tool Calling / Planning / RAG / Memory / Performance & Cost / Reliability；N/A 维度不参与综合分并按剩余权重重归一化；综合分与实际通过率分开。
+- **LLM-as-a-Judge**：独立模型/独立成本，扁平分数字段 + 置信度 + 理由；评审失败/低置信度降级 N/A。
+- **报告**：七维得分、子指标、通过率、耗时/P95、Token/成本、失败原因、最薄弱维度、AI 建议、逐用例 Trace。
+- **版本对比**：同数据集 + 同权重才可比；分组柱状图、维度表、性能成本表、历史趋势（综合分/耗时/成本）。
+- **前端**：Evaluation Center 六个路由（总览/任务/报告/数据集/用例编辑/版本对比），雷达 + 柱状 + 折线 + 进度条 + Trace 跳转。
+- **文档**：`docs/14-Evaluation-Center/README.md`（架构/学习）、`DATABASE.md`、`API.md`、`TEST_REPORT.md`。
+
+### 验收结果
+
+| 项 | 结果 |
+|---|---|
+| 后端测试 | ✅ 88 passed（含 Evaluation Center 9 项） |
+| ruff / format / mypy | ✅ All checks passed / 168 files formatted / 0 errors（151 files） |
+| 前端 tsc / build | ✅ 通过；3653 modules，页面级 chunk + 3 vendor chunk |
+| 真实评测 | ✅ Planning 5/5：v2 89.84；ReAct 8/8（含 RAG/Memory）：92.31，RAG 77.81、Memory 83.33；Planning 对 ReAct 正确 N/A |
+| 版本对比 | ✅ v1 90.71 vs v2 89.84，同数据集/同权重可比；性能成本表与趋势可用 |
+| 证据链 | ✅ 每条用例真实 Trace ID 可跳现有瀑布图 |
+| 数据原则 | ✅ 无 mock 结果进入 UI；缺失证据严格 N/A，不当 0 |
+
+### 已知限制
+
+- 进程内 asyncio runner（无 Celery/Redis），服务重启会中断任务并标记 failed。
+- 暂停在用例之间生效；取消会直接取消 asyncio 任务。
+- RAG/Memory 需要真实知识与记忆数据；标准集已含 3 条用例，记忆需运行 `scripts/seed_eval_memory.py`。当前 SiliconFlow Key 失效，知识检索回落关键词检索，Memory 评测使用关键词召回。
+- 评测 API 暂未接项目鉴权；成本为按配置价格估算。
+- 详细限制与测试记录见 `docs/14-Evaluation-Center/TEST_REPORT.md`。
 
 ## M5 验收结果（ruff + pytest 已通过）
 
@@ -149,13 +187,23 @@
 
 ## 下一步
 
-- M0~M8 已全部完成并验收通过，项目收官；5 项遗留优化全部完成并验证。
-- 后端回归验证 ✅：`uv run ruff check`（All checks passed）、`uv run pytest`（79 passed）、`uv run mypy`（0 errors，133 files）。
-- 前端构建验证 ✅：`cd frontend && npm run build`（8.38s，3630 modules；拆成 6 页面 chunk + react/antd/echarts 3 个 vendor chunk，主入口 11.6 kB）。
+- M0~M8 + Evaluation Center 已完成并验收；5 项遗留优化全部完成并验证。
+- 后端回归验证 ✅：`uv run ruff check`（All checks passed）、`uv run ruff format --check`（168 files formatted）、`uv run pytest`（88 passed）、`uv run mypy`（0 errors，151 files）。
+- 前端验证 ✅：`tsc --noEmit` 通过；`npm run build`（6.87s，页面级 chunk + vendor chunk；ECharts 已按需引入）。
+- Evaluation Center 真实评测 ✅：Planning 5/5：v2 89.84；ReAct 8/8（含 RAG/Memory）：92.31，RAG 77.81、Memory 83.33；Planning 对 ReAct 正确 N/A 并重归一化；版本对比/性能成本表/趋势可用。
 - pre-commit ✅：`git init` + `uv run pre-commit install` 已装到 `.git/hooks/pre-commit`；`uv run pre-commit run --all-files` 三 hook（ruff / ruff-format / mypy）全 Passed。
 - 换行符统一 ✅：新增 `.gitattributes`（`* text=auto eol=lf`），消掉 Windows `git add` 的 CRLF 警告。
+
+### Evaluation Center 后续可做
+
+1. 把进程内 runner 替换为 Celery/Redis/RQ，支持多进程与重启恢复。
+2. 评测 API 增加登录/项目鉴权与租户隔离。
+3. 恢复有效 embedding 服务，把知识检索/Memory 从关键词兜底切回语义检索。
+4. 增加成本趋势的独立折线/预算告警；支持按模型/Prompt 维度筛选对比。
+5. 导出 PDF/Markdown 评测报告。
 
 ## 对应学习文档
 
 - 规划文档：`docs/00-项目规划/`。
 - 学习文档（15 要素格式）：`docs/02-Agent基础`、`docs/03-Tool-Calling`、`docs/04-Planning`、`docs/05-Multi-Agent`、`docs/06-RAG`、`docs/07-Memory`、`docs/08-Reflection`、`docs/09-Evaluation`、`docs/10-SDK与数据采集`、`docs/11-MCP`、`docs/12-工程化`、`docs/13-项目源码解析`。
+- Evaluation Center：`docs/14-Evaluation-Center/README.md`（架构）、`LEARNING.md`（学习）、`DATABASE.md`、`API.md`、`TEST_REPORT.md`。

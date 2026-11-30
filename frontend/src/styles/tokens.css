@@ -1,0 +1,100 @@
+/* 双主题设计令牌。
+   状态色（good / warning / critical）与 span 系列色（series-*）严格分离，
+   状态语义绝不借用系列色；系列色本身保留经 CVD 校验的蓝 / 橙 / 青 / 中性灰。
+   主题由 <html data-theme="dark|light"> 切换，默认深色。 */
+
+:root {
+  --at-radius-sm: 4px;
+  --at-radius-md: 6px;
+  --at-radius-lg: 10px;
+  --at-radius-xl: 12px;
+
+  --at-font: "Inter", system-ui, -apple-system, "Segoe UI", "PingFang SC",
+    "Microsoft YaHei", sans-serif;
+  --at-mono: "JetBrains Mono", "Cascadia Code", "SFMono-Regular", Consolas,
+    "Liberation Mono", monospace;
+}
+
+:root,
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --at-bg-canvas: #090b0f;
+  --at-bg-sidebar: #0d1017;
+  --at-bg-surface: #11151d;
+  --at-bg-elevated: #171c26;
+  --at-bg-hover: rgba(255, 255, 255, 0.04);
+  --at-bg-active: rgba(255, 255, 255, 0.07);
+  --at-track: rgba(255, 255, 255, 0.06);
+
+  --at-border: rgba(255, 255, 255, 0.08);
+  --at-border-soft: rgba(255, 255, 255, 0.05);
+
+  --at-ink: #eef1f6;
+  --at-ink-2: #a1a8b5;
+  --at-muted: #6c7382;
+
+  --at-brand: #3b82f6;
+  --at-brand-soft: rgba(59, 130, 246, 0.14);
+  --at-good: #22c55e;
+  --at-good-soft: rgba(34, 197, 94, 0.14);
+  --at-warning: #f59e0b;
+  --at-warning-soft: rgba(245, 158, 11, 0.14);
+  --at-critical: #ef4444;
+  --at-critical-soft: rgba(239, 68, 68, 0.14);
+
+  --at-series-llm: #3b82f6;
+  --at-series-tool: #f97316;
+  --at-series-retrieval: #10b981;
+  --at-series-other: #64748b;
+
+  /* JSON 语法着色是独立类别，不复用状态色或 span 系列色 */
+  --at-syntax-key: #7aa2f7;
+  --at-syntax-string: #9ece6a;
+  --at-syntax-number: #e0af68;
+  --at-syntax-literal: #bb9af7;
+
+  --at-shadow-overlay: 0 16px 48px rgba(0, 0, 0, 0.55);
+  --at-shadow-card: 0 1px 0 rgba(255, 255, 255, 0.03) inset;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  --at-bg-canvas: #f5f6f8;
+  --at-bg-sidebar: #10161f;
+  --at-bg-surface: #ffffff;
+  --at-bg-elevated: #f9fafb;
+  --at-bg-hover: rgba(0, 0, 0, 0.03);
+  --at-bg-active: rgba(0, 0, 0, 0.05);
+  --at-track: #eef0f3;
+
+  --at-border: #e5e7eb;
+  --at-border-soft: #eef0f3;
+
+  --at-ink: #0b0f17;
+  --at-ink-2: #4b5563;
+  --at-muted: #6b7280;
+
+  --at-brand: #2a78d6;
+  --at-brand-soft: rgba(42, 120, 214, 0.1);
+  --at-good: #0ca30c;
+  --at-good-soft: rgba(12, 163, 12, 0.1);
+  --at-warning: #d97706;
+  --at-warning-soft: rgba(217, 119, 6, 0.1);
+  --at-critical: #d03b3b;
+  --at-critical-soft: rgba(208, 59, 59, 0.1);
+
+  --at-series-llm: #2a78d6;
+  --at-series-tool: #eb6834;
+  --at-series-retrieval: #1baf7a;
+  --at-series-other: #898781;
+
+  --at-syntax-key: #1f5fae;
+  --at-syntax-string: #2f7d4f;
+  --at-syntax-number: #95610f;
+  --at-syntax-literal: #6949b5;
+
+  --at-shadow-overlay: 0 16px 48px rgba(15, 23, 42, 0.14);
+  --at-shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04);
+}

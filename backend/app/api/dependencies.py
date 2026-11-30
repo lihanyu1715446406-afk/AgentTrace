@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..core.database import async_session_factory, get_db
 from ..core.exceptions import AuthenticationError
 from ..core.llm import get_llm
+from ..evaluation.runner import EvaluationRunner
 from ..services.ingest_service import IngestService
 from ..tools.base import ToolRegistry
 
@@ -37,3 +38,11 @@ def get_llm_dependency() -> BaseChatModel:
 def get_tools_dependency() -> list[BaseTool]:
     """诊断接口的工具依赖（测试可替换为指向隔离库的工具集合）。"""
     return ToolRegistry(async_session_factory).build_all()
+
+
+_evaluation_runner = EvaluationRunner()
+
+
+def get_evaluation_runner() -> EvaluationRunner:
+    """评测后台执行器单例；测试可覆盖为指向隔离库/假 Agent 的 runner。"""
+    return _evaluation_runner

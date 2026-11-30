@@ -195,4 +195,5 @@ class PlanningAgent:
             plan=state.get("execution_plan"),
             step_results=list(state.get("step_results", [])),
             final_report=state.get("final_report", ""),
+            replan_count=int(state.get("replan_count", 0)),
         )
