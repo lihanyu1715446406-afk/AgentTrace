@@ -111,6 +111,7 @@ flowchart LR
 - **独立 LLM 评审**：评审模型与被测 Agent 解耦，输出分数 + 置信度 + 理由；评审失败/低置信度自动降级为 N/A。
 - **真实证据**：每条用例写入真实 Trace/Span/TokenUsage，报告里的 Trace ID 直接跳现有瀑布图。
 - **报告与对比**：综合分、通过率、维度得分、失败原因、AI 优化建议；同数据集 + 同权重才可对比，支持历史趋势（综合分/耗时/成本）。
+- **Markdown 导出**：任务详情页一键下载报告，包含总览、七维得分、性能与成本、失败原因、优化建议与逐用例结果，便于归档和分享。
 
 快速体验：
 
@@ -121,6 +122,7 @@ curl -X POST http://localhost:8000/evaluation/datasets/seed-standard
 # 打开 http://localhost:5173/evaluation
 # 右上角连接 demo-project / agt_demo_key
 # 数据集 → 导入标准评测集；评测任务 → 新建评测 → 创建并启动
+# 完成后进入任务详情，可查看七维报告并「下载 Markdown 报告」
 ```
 
 完整架构、数据库、API 与测试报告见 [docs/14-Evaluation-Center/](docs/14-Evaluation-Center/README.md)。
@@ -134,7 +136,7 @@ Python 3.12 · LangGraph · LangChain · FastAPI · SQLAlchemy(asyncio) · Postg
 - **采集（SDK）**：`sdk/agenttrace/` 无侵入埋点，采集 Trace / Span / Token 用量，异步 HTTP 上报（API Key 鉴权，服务端只存哈希）。
 - **诊断（Multi-Agent）**：Planning → Multi-Agent（Supervisor + Trace/Error/Cost 分析 + Report Agent）→ Reflection → Evaluation。
 - **检索（RAG + 记忆）**：Qdrant 向量检索（RAG）+ PostgreSQL 长期记忆（Episodic / Semantic / Procedural，含语义去重与巩固）。
-- **反思与评估**：证据检查、一致性检查、有限重分析；Evaluation Center 提供数据集、异步批量评测、七维评分、独立 LLM 评审、报告与版本对比。
+- **反思与评估**：证据检查、一致性检查、有限重分析；Evaluation Center 提供数据集、异步批量评测、七维评分、独立 LLM 评审、报告、版本对比与 Markdown 导出。
 - **开放（REST + MCP）**：REST API 供 SDK / Dashboard 使用；MCP Server 把只读诊断工具开放给其他 Agent。
 - **展示（Dashboard）**：React Dashboard（总览 / Trace 浏览器 / Trace 详情 / AI 诊断 / 知识库 / Evaluation Center）。
 
@@ -320,6 +322,7 @@ docker compose up -d --build
 | POST | `/evaluation/tasks` | 无 | 创建评测任务 |
 | POST | `/evaluation/tasks/{id}/start` | 无 | 启动/暂停/恢复/取消 |
 | GET | `/evaluation/tasks/{id}/report` | 无 | 评测报告 |
+| GET | `/evaluation/tasks/{id}/export` | 无 | 下载 Markdown 评测报告 |
 | GET | `/evaluation/comparison` | 无 | 版本对比（同数据集/同权重才可比） |
 | GET | `/evaluation/trend` | 无 | 历史综合分/耗时/成本趋势 |
 
@@ -375,8 +378,8 @@ uv run pre-commit run --all-files        # 提交前检查
 | 项 | 结果 |
 |---|---|
 | pytest | ✅ 90 passed（含 Evaluation Center 11 项） |
-| ruff / ruff format | ✅ All checks passed / 168 files formatted |
-| mypy | ✅ 0 errors（151 files） |
+| ruff / ruff format | ✅ All checks passed / 169 files formatted |
+| mypy | ✅ 0 errors（152 files） |
 | 前端类型检查 | ✅ `tsc --noEmit` 通过 |
 | 前端构建 | ✅ `npm run build` 通过（页面级 chunk + 3 vendor chunk） |
 | 真实评测 | ✅ Planning 5 条：89.84 / 100%；ReAct 8 条（含 RAG/Memory）：92.31 / 100%，RAG 77.81、Memory 83.33；Trace 均来自真实 DeepSeek 调用 |
