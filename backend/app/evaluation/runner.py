@@ -337,7 +337,7 @@ class EvaluationRunner:
         else:
             judge_error = "用例执行失败，未进行语义评审"
 
-        metrics, passed, failure_reasons = compute_case_metrics(
+        metrics, gate_ok, failure_reasons = compute_case_metrics(
             case=case,
             evidence=evidence,
             judge=judge,
@@ -345,14 +345,34 @@ class EvaluationRunner:
             judge_min_confidence=task.judge_min_confidence,
             agent_kind=task.agent_kind,
         )
+        threshold = float(task.pass_threshold or 60.0)
         dimensions = score_case_dimensions(
             metrics,
             metric_weights=dict(task.metric_weights or {}),
-            threshold=float(task.pass_threshold or 60.0),
+            threshold=threshold,
         )
         overall_score = compute_case_overall(
             dimensions, dimension_weights=dict(task.dimension_weights or {})
         )
+
+        # 通过率按「综合分 + 硬门槛」判定，而不是所有维度/事实全 AND：
+        # 单个细节缺失只扣分并记录到失败维度，不会让整条用例直接 fail。
+        failed_dimensions = [
+            key
+            for key, dimension in dimensions.items()
+            if dimension.applicable and dimension.score is not None and dimension.score < threshold
+        ]
+        if failed_dimensions:
+            failure_reasons.extend(
+                f"维度未达标：{dimensions[key].label} {dimensions[key].score:.1f} < {threshold:.0f}"
+                for key in failed_dimensions
+            )
+        if overall_score is None:
+            failure_reasons.append("证据不足，无法计算综合分")
+        passed = bool(
+            gate_ok and execution_ok and overall_score is not None and overall_score >= threshold
+        )
+        failure_reasons = list(dict.fromkeys(failure_reasons))
 
         agent_usage = _sum_usage([attempt.get("usage") or {} for attempt in attempts])
         judge_usage = executor.judge_usage()
@@ -427,7 +447,7 @@ class EvaluationRunner:
             },
             metrics={key: metric.model_dump(mode="json") for key, metric in metrics.items()},
             overall_score=overall_score,
-            passed=bool(passed and execution_ok),
+            passed=passed,
             failure_reasons=failure_reasons,
             judge={
                 "verdict": judge.model_dump(mode="json") if judge else None,

@@ -11,15 +11,15 @@
 | 命令 | 结果 |
 |---|---|
 | `uv run ruff check` | ✅ All checks passed |
-| `uv run ruff format --check` | ✅ 168 files already formatted |
-| `uv run mypy` | ✅ 0 errors（151 source files） |
-| `uv run pytest -q` | ✅ **88 passed in 21.41s** |
+| `uv run ruff format --check` | ✅ 171 files already formatted |
+| `uv run mypy` | ✅ 0 errors（154 source files） |
+| `uv run pytest -q` | ✅ **96 passed in 25.50s** |
 | `tsc --noEmit -p frontend/tsconfig.json` | ✅ 通过 |
 | `npm run build`（frontend） | ✅ 构建通过，built in 6.87s；页面级 chunk + vendor chunk |
 
 > AntD / ECharts vendor chunk 仍超过 500 KB（当前构建 `antd` ≈1,004 KB → gzip 313 KB，`echarts` ≈537 KB → gzip 181 KB）；ECharts 已改为按需引入，页面按路由懒加载，Evaluation Center 自身页面 chunk 为 3~16 KB。
 
-### 新增测试（`backend/tests/test_evaluation_center.py`，9 项）
+### 新增测试（`backend/tests/test_evaluation_center.py`，15 项）
 
 1. 数据集 CRUD + JSON 导入 + CSV 导出
 2. 异步 runner 完成 5 条用例，RAG/Memory 正确标记 N/A 并重新归一化
@@ -30,12 +30,18 @@
 7. 评审扁平分数（`correctness: 92`）正确转换为 `JudgeScore`
 8. 暂停 / 取消：runner 在用例之间暂停，取消后状态为 cancelled
 9. ReAct 无结构化计划时 Planning 维度正确 N/A，而不是被期望计划判成 0
+10. 标准集 ≥ 50 条且覆盖 normal / abnormal / boundary、smoke 与 RAG/Memory
+11. 事实同义写法（`超时|timeout`）与 ASCII 标识符边界匹配（`tr-demo-001` ≠ `tr-demo-0010`）
+12. 评审 `fact_coverage` 能识别语义改写，替代子串匹配
+13. 闲聊用例多调工具时 `tool_precision` / `tool_selection` 记 0 并产生扣分原因
+14. 单个事实缺失时按综合分判定，不再因事实未全覆盖直接 fail
+15. CI 用例筛选：`smoke` 标签子集与 `--rerun-failed` 失败回放
 
 ---
 
 ## 2. 真实端到端评测
 
-标准评测集：**8 条用例**（5 条诊断 + 3 条 RAG/Memory）。Planning v1/v2 运行于扩展前的 5 条版本；ReAct 运行使用完整 8 条。
+标准评测集：**65 条用例**（normal 43 / abnormal 12 / boundary 10；RAG/Memory 15 条，`smoke` 11 条）。历史 Planning v1/v2 运行于扩展前的 5 条版本，ReAct 运行使用 8 条版本，保留作为回归基准。
 被测 Agent：Planning Agent / ReAct Agent；模型：`deepseek-chat`；评审模型：独立 `deepseek-chat` 客户端。
 
 ### 2.1 运行结果
@@ -45,6 +51,11 @@
 | planning-real-v1 | Planning | 90.71 | 100% | 5/5 | 8.52s / 13.54s | 48,879 | $0.02107 |
 | planning-real-v2 | Planning | 89.84 | 100% | 5/5 | 7.88s / 13.40s | 34,778 | $0.01585 |
 | react-rag-memory-v1 | ReAct | **92.31** | 100% | 8/8 | 3.34s / 5.04s | 49,747 | $0.02022 |
+| planning-smoke-v3（CI） | Planning | 92.46 | 100% | 2/2 | 7.68s / 8.72s | 8,701 | $0.00433 |
+
+> `planning-smoke-v3` 使用 `scripts/eval_ci.py --tags smoke --limit 2 --no-judge` 验证 CI 门禁；
+> 新增 `tool_precision` 后报告正确暴露两例「多余工具调用」扣分，但综合分仍高于阈值。
+> 评审模型关闭，因此 `answer_correctness` / `answer_completeness` 为 N/A，不当作 0 分。
 
 Planning 七维（v2，RAG/Memory 当时无证据）：
 
@@ -152,7 +163,7 @@ ReAct 8 条运行的最薄弱维度为 RAG（77.81），评审模型生成 5 条
 ## 4. 未覆盖 / 已知限制
 
 - **暂停粒度**：用例之间生效，长 LLM 调用不会立即暂停；取消会直接取消 asyncio 任务。
-- **RAG/Memory**：标准集已包含 3 条 RAG/Memory 用例；知识库需真实文档，记忆需运行 `scripts/seed_eval_memory.py`。当前 SiliconFlow Key 失效（401），知识检索自动回落 PostgreSQL 关键词检索；Memory 评测使用关键词召回。恢复有效 embedding 服务后可切回语义检索。
+- **RAG/Memory**：标准集已包含 15 条 RAG/Memory 用例；知识库需真实文档，记忆需运行 `scripts/seed_eval_memory.py`。embedding 不可用时知识检索自动回落 PostgreSQL 关键词检索；Memory 评测使用关键词召回。恢复有效 embedding 服务后可切回语义检索。
 - **ReAct 规划维度**：ReAct 不暴露结构化计划，Planning 维度按 N/A 处理，不参与综合分。
 - **评审模型依赖**：真实运行需要可用的 DeepSeek Key；评审失败会降级为 N/A，不会伪造分数。
 - **价格估算**：按环境变量价格估算，未知模型沿用同一价格并标注为估算值。

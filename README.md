@@ -379,12 +379,13 @@ uv run pre-commit run --all-files        # 提交前检查
 
 | 项 | 结果 |
 |---|---|
-| pytest | ✅ 90 passed（含 Evaluation Center 11 项） |
-| ruff / ruff format | ✅ All checks passed / 169 files formatted |
-| mypy | ✅ 0 errors（152 files） |
+| pytest | ✅ 96 passed（含 Evaluation Center 15 项） |
+| ruff / ruff format | ✅ All checks passed / 171 files formatted |
+| mypy | ✅ 0 errors（154 files） |
 | 前端类型检查 | ✅ `tsc --noEmit` 通过 |
 | 前端构建 | ✅ `npm run build` 通过（页面级 chunk + 3 vendor chunk） |
-| 真实评测 | ✅ Planning 5 条：89.84 / 100%；ReAct 8 条（含 RAG/Memory）：92.31 / 100%，RAG 77.81、Memory 83.33；Trace 均来自真实 DeepSeek 调用 |
+| 真实评测 | ✅ Planning 5 条：89.84 / 100%；ReAct 8 条（含 RAG/Memory）：92.31 / 100%；CI smoke 2 条：92.46 / 100%；Trace 均来自真实 DeepSeek 调用 |
+| 评测门禁 | ✅ `scripts/eval_ci.py` 支持 `--tags smoke` / `--rerun-failed`，输出 JSON + Markdown 并按阈值退出 |
 
 Evaluation Center 详细测试报告：[docs/14-Evaluation-Center/TEST_REPORT.md](docs/14-Evaluation-Center/TEST_REPORT.md)。
 
