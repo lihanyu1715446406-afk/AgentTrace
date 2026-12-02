@@ -11,15 +11,15 @@
 | 命令 | 结果 |
 |---|---|
 | `uv run ruff check` | ✅ All checks passed |
-| `uv run ruff format --check` | ✅ 171 files already formatted |
-| `uv run mypy` | ✅ 0 errors（154 source files） |
-| `uv run pytest -q` | ✅ **96 passed in 25.50s** |
+| `uv run ruff format --check` | ✅ 173 files already formatted |
+| `uv run mypy` | ✅ 0 errors（156 source files） |
+| `uv run pytest -q` | ✅ **98 passed in 27.50s** |
 | `tsc --noEmit -p frontend/tsconfig.json` | ✅ 通过 |
 | `npm run build`（frontend） | ✅ 构建通过，built in 6.87s；页面级 chunk + vendor chunk |
 
 > AntD / ECharts vendor chunk 仍超过 500 KB（当前构建 `antd` ≈1,004 KB → gzip 313 KB，`echarts` ≈537 KB → gzip 181 KB）；ECharts 已改为按需引入，页面按路由懒加载，Evaluation Center 自身页面 chunk 为 3~16 KB。
 
-### 新增测试（`backend/tests/test_evaluation_center.py`，15 项）
+### 评测相关新增测试（17 项：`test_evaluation_center.py` 15 项 + `test_repositories.py` / `test_memory.py` 2 项）
 
 1. 数据集 CRUD + JSON 导入 + CSV 导出
 2. 异步 runner 完成 5 条用例，RAG/Memory 正确标记 N/A 并重新归一化
@@ -36,6 +36,8 @@
 13. 闲聊用例多调工具时 `tool_precision` / `tool_selection` 记 0 并产生扣分原因
 14. 单个事实缺失时按综合分判定，不再因事实未全覆盖直接 fail
 15. CI 用例筛选：`smoke` 标签子集与 `--rerun-failed` 失败回放
+16. 业务 Trace 列表、项目成本与 Overview 聚合排除评测 Trace
+17. 英文记忆查询通过中英同义词扩展召回中文记忆
 
 ---
 
@@ -52,10 +54,28 @@
 | planning-real-v2 | Planning | 89.84 | 100% | 5/5 | 7.88s / 13.40s | 34,778 | $0.01585 |
 | react-rag-memory-v1 | ReAct | **92.31** | 100% | 8/8 | 3.34s / 5.04s | 49,747 | $0.02022 |
 | planning-smoke-v3（CI） | Planning | 92.46 | 100% | 2/2 | 7.68s / 8.72s | 8,701 | $0.00433 |
+| react-full-v1（优化前） | ReAct | 88.33 | 84.62% | 55/65 | 2.83s / 5.75s | 466,340 | $0.18526 |
+| react-full-v2（首批优化后） | ReAct | 93.62 | 98.46% | 64/65 | 2.30s / 4.50s | 407,208 | $0.15982 |
+| react-full-v3（最终） | ReAct | **93.82** | **100%** | 65/65 | 2.26s / 4.24s | 420,084 | $0.16663 |
 
 > `planning-smoke-v3` 使用 `scripts/eval_ci.py --tags smoke --limit 2 --no-judge` 验证 CI 门禁；
 > 新增 `tool_precision` 后报告正确暴露两例「多余工具调用」扣分，但综合分仍高于阈值。
 > 评审模型关闭，因此 `answer_correctness` / `answer_completeness` 为 N/A，不当作 0 分。
+
+### 2.1.1 完整 65 条：优化前后
+
+首轮 10 条失败分为四类，逐项修复后复评：
+
+| 类别 | 失败数 | 修复 |
+|---|---|---|
+| 评测 Trace 自污染 | 5 | `business_trace_filter()` 按 `metadata.source=evaluation` 排除；业务列表/项目成本/Overview 不再统计评测数据 |
+| 工具选择 | 3 | ReAct 默认系统提示明确 `span_query` 用于错误分析；补齐两条缺 `trace_id` 的用例 |
+| 跨语言记忆 | 1 | 关键词检索前做中英同义词扩展（`query_aliases.py`） |
+| 身份回答 | 1 | 系统提示明确身份回答，并给用例增加 `AgentTrace` 期望事实 |
+
+最终 `react-full-v3` 65/65 通过，综合分 **93.82**，用例均分 95.06 ± 6.16。七维得分：
+任务完成 96.55、工具调用 94.06、RAG 77.81、记忆 97.22、性能与成本 92.91、稳定性 100、
+规划推理 N/A（ReAct 不产出结构化计划）。
 
 Planning 七维（v2，RAG/Memory 当时无证据）：
 

@@ -11,14 +11,45 @@ from langchain_core.tools import BaseTool
 
 from ..schemas import AgentResult, ToolCallRecord
 
+_SYSTEM_PROMPT = """你是 AgentTrace 的 AI Agent 诊断助手。你的任务是依据真实工具数据回答问题。
+
+工具使用规则：
+- 分析失败、错误、异常、超时：优先调用 span_query(trace_id=...) 查看该 trace 的全部
+  span，重点检查 status 与 error 字段；需要 trace 基本信息时再调用 trace_query。
+- 查询 trace 详情或项目 trace 列表：trace_query。
+- 统计 token 用量与成本：cost_analysis。
+- 检索运维手册/最佳实践：knowledge_search。
+- 检索历史诊断经历：memory_search。
+- 当问题要求判断根因或处理建议，而 span 只显示表面错误（如「上游超时」）时，
+  可调用 knowledge_search 或 memory_search 补充依据；证据不足时用「可能 / 需要进一步
+  确认」表述，不要武断否定某个方向。
+
+调用纪律：
+- 只调用解决问题所必需的工具；同一信息已经拿到就不要重复查询，也不要为了“更全面”
+  叠加无关工具。
+- 用户没有提供 trace_id 时，先说明需要 trace_id，或先列出最近 trace，不要编造 ID。
+- 回答必须基于工具返回的数据；没有数据就明确说未找到，不要猜测。
+
+身份：如果被问“你是谁”，回答“我是 AgentTrace 的 AI Agent 诊断助手”。"""
+
 
 class DiagnoseAgent:
     """M1 的单 Agent：接收自然语言提问，自主选择只读工具取真实数据并作答。"""
 
-    def __init__(self, llm: BaseChatModel, tools: list[BaseTool]) -> None:
+    def __init__(
+        self,
+        llm: BaseChatModel,
+        tools: list[BaseTool],
+        *,
+        system_prompt: str | None = None,
+    ) -> None:
         self._llm = llm
         self._tools = tools
-        self._agent = create_agent(self._llm, self._tools)
+        self._agent = create_agent(
+            self._llm,
+            self._tools,
+            system_prompt=system_prompt or _SYSTEM_PROMPT,
+        )
 
     def run(self, query: str) -> AgentResult:
         """同步执行一次诊断。"""

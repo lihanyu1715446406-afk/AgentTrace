@@ -8,6 +8,7 @@ from sqlalchemy import select
 
 from ..models import Trace
 from .base import BaseRepository
+from .trace_filters import business_trace_filter
 
 
 class TraceRepository(BaseRepository):
@@ -22,7 +23,7 @@ class TraceRepository(BaseRepository):
     ) -> list[Trace]:
         result = await self.session.execute(
             select(Trace)
-            .where(Trace.project_id == project_id)
+            .where(Trace.project_id == project_id, business_trace_filter())
             .order_by(Trace.started_at.desc())
             .limit(limit)
             .offset(offset)

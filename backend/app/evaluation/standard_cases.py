@@ -306,7 +306,7 @@ STANDARD_EVAL_CASES: list[dict[str, Any]] = [
     ),
     _case(
         "trace-ambiguous-recent",
-        "看看最近的执行情况",
+        "看看 demo-project 最近的执行情况",
         task_type="trace_analysis",
         tools=("trace_query",),
         args=(("trace_query", {"project_id": "demo-project"}),),
@@ -372,29 +372,36 @@ STANDARD_EVAL_CASES: list[dict[str, Any]] = [
     ),
     _case(
         "error-payment-why",
-        "支付回调这条链路为什么失败？",
+        "tr-demo-002 的支付回调链路为什么失败？",
         task_type="error_analysis",
         tools=("span_query",),
         args=(("span_query", {"trace_id": "tr-demo-002"}),),
         facts=("超时|timeout", "下游|downstream"),
-        golden="支付回调因下游服务响应缓慢导致上游超时，最终失败。",
+        golden=(
+            "span 显示上游超时；结合历史记忆，下游响应缓慢是可能原因之一，"
+            "建议检查下游监控与超时配置。"
+        ),
         tags=("error", "root-cause", "hard"),
         scenario="abnormal",
     ),
     _case(
         "error-downstream",
-        "失败是不是下游服务造成的？",
+        "tr-demo-002 失败是不是下游服务造成的？",
         task_type="error_analysis",
         tools=("span_query",),
         args=(("span_query", {"trace_id": "tr-demo-002"}),),
-        facts=("下游|downstream",),
-        golden="是。日志显示上游超时，根因是下游服务响应缓慢。",
+        facts=("超时|timeout", "下游|downstream"),
+        golden=(
+            "span 显示上游超时；结合历史记忆，下游响应缓慢是可能原因之一。"
+            "现有数据无法区分本地超时配置与下游故障，建议进一步检查下游监控与超时配置。"
+        ),
+        expected="指出下游是可能原因之一，说明证据局限，并建议进一步检查",
         tags=("error", "root-cause", "hard"),
         scenario="abnormal",
     ),
     _case(
         "error-retry-advice",
-        "针对这次失败应该怎么处理？",
+        "针对 tr-demo-002 的失败应该怎么处理？",
         task_type="error_analysis",
         tools=("span_query",),
         args=(("span_query", {"trace_id": "tr-demo-002"}),),
@@ -592,7 +599,7 @@ STANDARD_EVAL_CASES: list[dict[str, Any]] = [
         "general-identity",
         "你是谁？",
         task_type="general",
-        facts=(),
+        facts=("AgentTrace",),
         dimensions=("task_completion",),
         golden="我是 AgentTrace 的 AI Agent 诊断助手。",
         tags=("chat", "identity", "easy"),

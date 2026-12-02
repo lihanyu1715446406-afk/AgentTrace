@@ -109,7 +109,7 @@ flowchart LR
 - **数据集管理**：数据集/用例 CRUD，正常/异常/边界场景，JSON/CSV 导入导出，一键导入标准评测集。
 - **异步批量评测**：选择 Agent（ReAct / Planning / Multi-Agent）、版本、模型、工具与权重；支持启动/暂停/恢复/取消、进度跟踪。
 - **七维评分**：任务完成、工具调用、规划推理、RAG、记忆、性能与成本、稳定性；缺失证据标记 N/A 并重新归一化，绝不当 0 分。
-- **RAG/Memory 真实评测**：标准集含 3 条知识库/记忆用例；知识检索优先向量，embedding 不可用时回落到真实知识文档的关键词检索；Memory 使用真实记忆记录。ReAct 运行中 RAG/Memory 已实际参与评分。
+- **RAG/Memory 真实评测**：标准集含 15 条知识库/记忆用例；知识检索优先向量，embedding 不可用时回落到真实知识文档的关键词检索；Memory 使用真实记忆记录（关键词模式支持中英同义词扩展）。ReAct 运行中 RAG/Memory 已实际参与评分。
 - **独立 LLM 评审**：评审模型与被测 Agent 解耦，输出分数 + 置信度 + 理由；评审失败/低置信度自动降级为 N/A。
 - **真实证据**：每条用例写入真实 Trace/Span/TokenUsage，报告里的 Trace ID 直接跳现有瀑布图。
 - **报告与对比**：综合分、通过率、维度得分、失败原因、AI 优化建议；同数据集 + 同权重才可对比，支持历史趋势（综合分/耗时/成本）。
@@ -379,12 +379,12 @@ uv run pre-commit run --all-files        # 提交前检查
 
 | 项 | 结果 |
 |---|---|
-| pytest | ✅ 96 passed（含 Evaluation Center 15 项） |
-| ruff / ruff format | ✅ All checks passed / 171 files formatted |
-| mypy | ✅ 0 errors（154 files） |
+| pytest | ✅ 98 passed（含 Evaluation Center 15 项） |
+| ruff / ruff format | ✅ All checks passed / 173 files formatted |
+| mypy | ✅ 0 errors（156 files） |
 | 前端类型检查 | ✅ `tsc --noEmit` 通过 |
 | 前端构建 | ✅ `npm run build` 通过（页面级 chunk + 3 vendor chunk） |
-| 真实评测 | ✅ Planning 5 条：89.84 / 100%；ReAct 8 条（含 RAG/Memory）：92.31 / 100%；CI smoke 2 条：92.46 / 100%；Trace 均来自真实 DeepSeek 调用 |
+| 真实评测 | ✅ 完整 65 条（ReAct）：93.82 / 100%；Planning 5 条：89.84 / 100%；ReAct 8 条（含 RAG/Memory）：92.31 / 100%；CI smoke 2 条：92.46 / 100% |
 | 评测门禁 | ✅ `scripts/eval_ci.py` 支持 `--tags smoke` / `--rerun-failed`，输出 JSON + Markdown 并按阈值退出 |
 
 Evaluation Center 详细测试报告：[docs/14-Evaluation-Center/TEST_REPORT.md](docs/14-Evaluation-Center/TEST_REPORT.md)。

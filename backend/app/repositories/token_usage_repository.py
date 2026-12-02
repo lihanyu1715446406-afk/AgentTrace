@@ -9,6 +9,7 @@ from sqlalchemy import func, select
 
 from ..models import TokenUsage, Trace
 from .base import BaseRepository
+from .trace_filters import business_trace_filter
 
 
 class TokenUsageRepository(BaseRepository):
@@ -40,8 +41,10 @@ class TokenUsageRepository(BaseRepository):
         ).group_by(TokenUsage.model_name)
 
         if project_id is not None:
+            # 项目级聚合排除评测 Trace；按 trace_id 显式查询时不过滤。
             stmt = stmt.join(Trace, TokenUsage.trace_id == Trace.trace_id).where(
-                Trace.project_id == project_id
+                Trace.project_id == project_id,
+                business_trace_filter(),
             )
         elif trace_id is not None:
             stmt = stmt.where(TokenUsage.trace_id == trace_id)

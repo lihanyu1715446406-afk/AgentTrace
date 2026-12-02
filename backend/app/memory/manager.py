@@ -32,6 +32,7 @@ from ..schemas.memory import (
     MemoryType,
     MemoryWriteResult,
 )
+from .query_aliases import expand_memory_query
 
 # 巩固提炼函数：把若干条情景记忆（MemoryRecord）提炼成一条语义记忆正文。
 type DistillFunc = Callable[[list[MemoryRecord]], Awaitable[str]]
@@ -218,9 +219,12 @@ class MemoryManager:
                 ]
             return MemorySearchResult(query=query, memory_type=mtype_value, hits=hits)
 
+        # 关键词模式没有语义能力，用同义词扩展弥补中英跨语言查询；
+        # 语义模式保持原查询，避免扩展词稀释向量。
+        search_query = expand_memory_query(query)
         async with self._session_factory() as session:
             repo = MemoryRecordRepository(session)
-            memories = await repo.search(pid, query, mtype_value, limit=limit)
+            memories = await repo.search(pid, search_query, mtype_value, limit=limit)
         return MemorySearchResult(
             query=query,
             memory_type=mtype_value,
