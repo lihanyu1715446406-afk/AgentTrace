@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import uuid
 
 from httpx import ASGITransport, AsyncClient
@@ -10,7 +11,11 @@ from sqlalchemy import select
 
 from backend.app.api.dependencies import get_evaluation_runner
 from backend.app.core.database import get_db
-from backend.app.evaluation.metrics import compute_case_metrics
+from backend.app.evaluation.metrics import (
+    compute_case_metrics,
+    compute_case_overall,
+    score_case_dimensions,
+)
 from backend.app.evaluation.runner import EvaluationRunner
 from backend.app.evaluation.standard_cases import STANDARD_EVAL_CASES
 from backend.app.main import app
@@ -225,6 +230,10 @@ async def test_runner_completes_and_excludes_na_dimensions(seeded, session_facto
     assert stored.report["dimensions"]["memory"]["applicable"] is False
     assert stored.report["renormalized"] is True
     assert stored.report["counts"]["total"] == 5
+    assert stored.report["average_case_score"] is not None
+    assert stored.report["score_std"] is not None
+    assert set(stored.report["scenario_breakdown"]) >= {"normal", "abnormal", "boundary"}
+    assert stored.report["dimension_pass_rates"]["task_completion"] is not None
     assert len(results) == 5
     assert all(result.trace_id for result in results)
 
@@ -305,7 +314,7 @@ async def test_api_dataset_and_task_report(seeded, session_factory) -> None:
 
             results = await client.get(f"/evaluation/tasks/{task.task_id}/results")
             assert results.status_code == 200
-            assert len(results.json()) == 8
+            assert len(results.json()) == len(STANDARD_EVAL_CASES)
     finally:
         app.dependency_overrides.clear()
 
@@ -330,7 +339,7 @@ async def test_export_markdown_report(seeded, session_factory) -> None:
         "## 七维得分",
         "## 用例统计",
         "## 性能与成本",
-        "## 主要失败原因",
+        "## 主要扣分原因",
         "## 优化建议",
         "## 逐用例结果",
         "## 维度指标明细",
@@ -498,3 +507,144 @@ async def test_case_result_rows_have_dimensions(seeded, session_factory) -> None
     assert all(row.dimensions for row in rows)
     assert all(row.metrics for row in rows)
     assert all(row.completed_at is not None for row in rows)
+
+
+def test_standard_dataset_is_stratified() -> None:
+    case_ids = [case["case_id"] for case in STANDARD_EVAL_CASES]
+    assert len(case_ids) >= 50
+    assert len(case_ids) == len(set(case_ids))
+
+    scenarios = {case["scenario_type"] for case in STANDARD_EVAL_CASES}
+    assert scenarios == {"normal", "abnormal", "boundary"}
+
+    tags = {tag for case in STANDARD_EVAL_CASES for tag in case["tags"]}
+    assert {"smoke", "easy", "medium", "hard"} <= tags
+    assert "rag" in tags and "memory" in tags and "adversarial" in tags
+    assert any("rag" in case["dimension_tags"] for case in STANDARD_EVAL_CASES)
+    assert any("memory" in case["dimension_tags"] for case in STANDARD_EVAL_CASES)
+
+
+def _fact_metric(answer: str, facts: list[str], **overrides):
+    case = {
+        "query": "q",
+        "expected_task_type": "trace_analysis",
+        "expected_tool_names": ["trace_query"],
+        "expected_tool_args": [{"tool_name": "trace_query", "required_args": {}}],
+        "expected_facts": facts,
+        **overrides,
+    }
+    evidence = ExecutionEvidence(
+        answer=answer,
+        task_type="trace_analysis",
+        tool_calls=[ToolCallEvidence(tool_name="trace_query", ok=True)],
+    )
+    metrics, gate_ok, failures = compute_case_metrics(
+        case=case,
+        evidence=evidence,
+        judge=None,
+        judge_error="未启用评审",
+        judge_min_confidence=0.5,
+        agent_kind="planning",
+    )
+    return metrics, gate_ok, failures
+
+
+def test_fact_matching_supports_aliases_and_token_boundaries() -> None:
+    metrics, _, _ = _fact_metric(
+        "trace tr-demo-001 成功，耗时 20秒",
+        ["成功|success", "20 秒|20秒"],
+    )
+    assert metrics["fact_coverage"].score == 100
+
+    metrics, _, failures = _fact_metric("trace tr-demo-0010 成功", ["tr-demo-001"])
+    assert metrics["fact_coverage"].score == 0
+    assert any("tr-demo-001" in reason for reason in failures)
+
+
+def test_judge_fact_coverage_handles_semantic_rewrite() -> None:
+    metrics, _, _ = _fact_metric("请求 time out", ["超时"])
+    assert metrics["fact_coverage"].score == 0  # 确定性匹配确实漏掉了同义改写
+
+    case = {
+        "query": "q",
+        "expected_task_type": "trace_analysis",
+        "expected_tool_names": ["trace_query"],
+        "expected_facts": ["超时"],
+    }
+    evidence = ExecutionEvidence(
+        answer="请求 time out",
+        task_type="trace_analysis",
+        tool_calls=[ToolCallEvidence(tool_name="trace_query", ok=True)],
+    )
+    judge = JudgeVerdict(
+        fact_coverage=JudgeScore(score=100, confidence=0.9, reason="语义上已覆盖超时"),
+        overall_pass=True,
+    )
+    metrics, _, failures = compute_case_metrics(
+        case=case,
+        evidence=evidence,
+        judge=judge,
+        judge_error=None,
+        judge_min_confidence=0.5,
+        agent_kind="planning",
+    )
+    assert metrics["fact_coverage"].score == 100
+    assert (metrics["fact_coverage"].evidence or {}).get("mode") == "llm_judge"
+    assert not any("关键事实未覆盖" in reason for reason in failures)
+
+
+def test_general_case_penalizes_extra_tool_calls() -> None:
+    case = {
+        "query": "你好",
+        "expected_task_type": "general",
+        "expected_tool_names": [],
+        "expected_facts": [],
+    }
+    evidence = ExecutionEvidence(
+        answer="你好，我是诊断助手。",
+        task_type="general",
+        tool_calls=[ToolCallEvidence(tool_name="trace_query", ok=True)],
+    )
+    metrics, gate_ok, failures = compute_case_metrics(
+        case=case,
+        evidence=evidence,
+        judge=None,
+        judge_error="未启用评审",
+        judge_min_confidence=0.5,
+        agent_kind="planning",
+    )
+    assert gate_ok is True  # 执行/意图/答案没问题
+    assert metrics["tool_selection"].score == 0
+    assert metrics["tool_precision"].score == 0
+    assert any("多余工具调用" in reason for reason in failures)
+
+
+def test_eval_ci_filters_cases_for_smoke_and_rerun(tmp_path) -> None:
+    from backend.app.evaluation.ci_filters import select_cases
+
+    cases, note = select_cases(tags="smoke", limit=3)
+    assert len(cases) == 3
+    assert all("smoke" in case["tags"] for case in cases)
+    assert note == "tags=smoke,limit=3"
+
+    previous = {
+        "cases": [
+            {"case_id": "trace-status-001", "passed": False, "status": "completed"},
+            {"case_id": "case-trace-detail", "passed": True, "status": "completed"},
+        ]
+    }
+    path = tmp_path / "eval-report.json"
+    path.write_text(json.dumps(previous), encoding="utf-8")
+    cases, note = select_cases(rerun_failed=str(path))
+    assert [case["case_id"] for case in cases] == ["trace-status-001"]
+    assert note == "rerun_failed=1"
+
+
+def test_missing_one_fact_can_still_pass_by_score() -> None:
+    metrics, gate_ok, _ = _fact_metric("tr-demo-001 成功", ["tr-demo-001", "耗时"])
+    assert gate_ok is True  # 不再因为事实没全覆盖而直接 fail
+    dimensions = score_case_dimensions(metrics, threshold=60)
+    overall = compute_case_overall(dimensions, dimension_weights={})
+    assert overall is not None
+    assert overall >= 60
+    assert dimensions["task_completion"].passed is True

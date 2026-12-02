@@ -67,7 +67,8 @@ backend/app/
 │   ├── metrics.py                     # 规则指标、适用性、维度聚合
 │   ├── judge.py                       # 独立评审模型（扁平 schema + 容错）
 │   ├── report.py                      # 报告汇总 / 失败原因 / 建议
-│   ├── standard_cases.py              # 标准评测集（8 条，含 RAG/Memory 与边界场景）
+│   ├── standard_cases.py              # 标准评测集（65 条，分层覆盖正常/异常/边界/RAG/Memory/对抗）
+│   ├── ci_filters.py                  # CI 用例筛选：smoke 子集 / 失败用例回放
 │   └── dataset.py / evaluator.py      # M6 旧版保留
 └── api/routes/evaluation.py           # Evaluation Center REST API
 ```
@@ -86,6 +87,14 @@ frontend/src/pages/evaluation/
 └── charts.ts                          # 图表色板与分数色
 ```
 
+CI / 门禁：
+
+```
+.github/workflows/ci.yml          # push/PR：ruff + mypy + pytest（PostgreSQL service）
+.github/workflows/evaluation.yml  # 夜间/手动：真实 LLM 评测 smoke 子集 + 报告 artifact
+scripts/eval_ci.py                # --tags / --limit / --rerun-failed / 阈值退出码
+```
+
 ---
 
 ## 3. 七维能力模型
@@ -93,7 +102,7 @@ frontend/src/pages/evaluation/
 | 维度 | 子指标（括号为维度内权重） | 证据来源 |
 |---|---|---|
 | Task Completion 任务完成能力 | 执行成功(1)、任务类型准确率(1)、关键事实覆盖率(1)、答案正确性(2, judge)、答案完整度(1, judge) | Agent 输出 + 用例期望 + 评审模型 |
-| Tool Calling 工具调用 | 工具选择准确率(2)、参数正确率(1)、工具执行成功率(1) | 工具包装记录的真实调用 |
+| Tool Calling 工具调用 | 工具选择准确率(2)、精确率(1)、召回率(1)、参数正确率(1)、工具执行成功率(1) | 工具包装记录的真实调用 |
 | Planning 规划推理 | 计划产出(1)、计划遵循率(2)、计划覆盖期望步骤(1)、计划合理性(2, judge)、重规划成功率(1) | PlanningAgent 计划/步骤/重规划；Multi-Agent 角色调度 |
 | RAG | Recall@K(2)、Precision@K(1)、上下文相关性(1, judge)、答案忠实度(2, judge) | `knowledge_search` 检索结果 + 期望文档/来源 |
 | Memory | 记忆召回率(2)、记忆准确率(1)、记忆更新正确率(1) | `memory_search` 命中 + 期望记忆关键词 |
@@ -125,6 +134,29 @@ Overall = Σ(DimensionScore_i × Weight_i) / Σ(Weight_i)   // i ∈ applicable
 - **综合分**：七维加权分（0-100），衡量能力画像。
 - **实际通过率**：通过用例数 / 用例总数，衡量任务是否真正完成。
 - 两者分开展示；低于 `pass_threshold` 时任务标记「未达标」。
+
+单条用例的 `passed` 不再要求「所有维度 / 所有事实全 AND」，而是：
+
+```text
+passed = 执行成功 AND 意图正确 AND 答案非空 AND 评审未明确判失败
+         AND 综合分 >= pass_threshold
+```
+
+未达标的维度会写入 `failure_reasons`（如「维度未达标：工具调用 45.0 < 60」），
+报告同时给出 `dimension_pass_rates` 与 `scenario_breakdown`，可以区分
+「哪一维弱」和「哪类场景弱」。硬门槛只保留执行、意图、答案与评审否决，
+单个事实缺失或工具多调只扣分，不会让整条用例直接 fail。
+
+### 3.3 分层评测集与事实匹配
+
+- 标准集 65 条：normal 43 / abnormal 12 / boundary 10；`smoke` 11 条供 CI 快速回归，
+  `easy/medium/hard` 标注难度。
+- `expected_facts` 支持 `|` 分隔同义写法（如 `"超时|timeout"`），先做 NFKC + 小写 +
+  去标点归一，再对 ASCII 标识符做边界匹配（`tr-demo-001` 不会命中 `tr-demo-0010`）。
+- 启用 LLM 评审时，评审模型会给出 `fact_coverage` 与 `missing_facts`，用语义覆盖
+  替代子串匹配，避免「意思对了但没出现原词」被误判。
+- 工具维度同时记录 `tool_selection`（F1）、`tool_precision`（多调即扣分）和
+  `tool_recall`（漏调即扣分）；闲聊类用例若实际调用了工具，精确率直接记 0。
 
 ---
 
@@ -247,15 +279,21 @@ curl http://localhost:8000/evaluation/tasks/<task_id>/report
 
 ---
 
-## 10. 真实运行示例（2026-11-30）
+## 10. 真实运行示例
 
-标准评测集共 8 条（5 条诊断 + 3 条 RAG/Memory）。Planning 运行于扩展前 5 条版本；ReAct 使用完整 8 条。
+标准评测集已扩展到 **65 条**（normal 43 / abnormal 12 / boundary 10），其中
+RAG/Memory 15 条、`smoke` 11 条。历史运行基于扩展前的 5/8 条版本，保留作为回归基准。
 
-| 运行 | Agent | 综合分 | 通过率 | 结果 |
-|---|---|---|---|---|
-| planning-real-v1 | Planning | 90.71 | 100% | 5/5 通过；RAG/Memory 无证据 N/A；2 条评审 schema 失败并正确降级 |
-| planning-real-v2 | Planning | 89.84 | 100% | 5/5 通过；扁平评审 schema 修复后全部拿到语义评分 |
-| react-rag-memory-v1 | ReAct | **92.31** | 100% | 8/8 通过；RAG 77.81、Memory 83.33；Planning 正确 N/A 并重归一化 |
+| 运行 | Agent | 用例数 | 综合分 | 通过率 | 结果 |
+|---|---|---|---|---|---|
+| planning-real-v1 | Planning | 5 | 90.71 | 100% | RAG/Memory 无证据 N/A；2 条评审 schema 失败并正确降级 |
+| planning-real-v2 | Planning | 5 | 89.84 | 100% | 扁平评审 schema 修复后全部拿到语义评分 |
+| react-rag-memory-v1 | ReAct | 8 | **92.31** | 100% | RAG 77.81、Memory 83.33；Planning 正确 N/A 并重归一化 |
+| planning-smoke-v3 | Planning | 2 | 92.46 | 100% | 新增 `tool_precision` 后暴露「多余工具调用」扣分；综合分仍达标 |
+
+CI 冒烟门禁（`scripts/eval_ci.py --tags smoke --min-pass-rate 0.6`）会输出
+`artifacts/evaluation/eval-report.json` 与 `eval-report.md`；失败用例可通过
+`--rerun-failed artifacts/evaluation/eval-report.json` 单独回放。
 
 - RAG 用例真实调用 `knowledge_search`，命中 kb-timeout / kb-cost；Memory 用例真实调用 `memory_search`，命中 demo-project 的历史支付超时记忆。
 - 当前 SiliconFlow Key 失效时，知识检索自动回落到 PostgreSQL 真实文档的关键词检索（`retrieval_mode=keyword_fallback`）；Memory 评测使用关键词召回。仍基于真实数据，不伪造上下文。
@@ -268,7 +306,8 @@ curl http://localhost:8000/evaluation/tasks/<task_id>/report
 - **进程内 runner**：单进程、顺序执行；适合当前项目规模。生产可替换为 Celery/Redis/RQ，接口保持不变。
 - **暂停粒度**：用例之间生效；长 LLM 调用不会立即中断。取消会直接取消 asyncio 任务。
 - **无评测 API 鉴权**：评测中心接口目前未接项目 API Key；生产部署应加登录/鉴权与项目隔离。
-- **RAG/Memory 依赖真实数据**：标准集已有 3 条 RAG/Memory 用例；知识库需真实文档，记忆需 `scripts/seed_eval_memory.py`。embedding 不可用时知识检索回落关键词检索，Memory 评测使用关键词召回；恢复 embedding 服务后可切回语义检索。
+- **RAG/Memory 依赖真实数据**：标准集已有 15 条 RAG/Memory 用例；知识库需真实文档，记忆需 `scripts/seed_eval_memory.py`。embedding 不可用时知识检索回落关键词检索，Memory 评测使用关键词召回；恢复 embedding 服务后可切回语义检索。
+- **CI 成本**：真实评测默认只跑 `smoke` 子集（11 条）并设置 `--min-pass-rate`；完整 65 条建议手动触发或夜间执行，避免 PR 上产生高额 LLM 费用。
 - **价格估算**：成本按可配置的 `EVALUATION_INPUT_PRICE_PER_MTOK` / `EVALUATION_OUTPUT_PRICE_PER_MTOK` 估算，未知模型沿用同一价格并标注为估算值。
 - **对比严格性**：数据集不同或维度权重不同时标记不可比；评审模型/阈值不同给出 warning。
 

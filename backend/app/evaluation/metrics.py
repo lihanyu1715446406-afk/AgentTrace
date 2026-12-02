@@ -7,6 +7,8 @@
 from __future__ import annotations
 
 import math
+import re
+import unicodedata
 from statistics import mean
 from typing import Any
 
@@ -26,6 +28,8 @@ METRIC_LABELS: dict[str, str] = {
     "answer_correctness": "答案正确性",
     "answer_completeness": "答案完整度",
     "tool_selection": "工具选择准确率",
+    "tool_precision": "工具调用精确率",
+    "tool_recall": "工具调用召回率",
     "tool_arguments": "工具参数正确率",
     "tool_execution": "工具执行成功率",
     "plan_presence": "计划产出",
@@ -61,6 +65,8 @@ DIMENSION_METRIC_WEIGHTS: dict[str, dict[str, float]] = {
     },
     EvaluationDimension.TOOL_CALLING.value: {
         "tool_selection": 2.0,
+        "tool_precision": 1.0,
+        "tool_recall": 1.0,
         "tool_arguments": 1.0,
         "tool_execution": 1.0,
     },
@@ -134,6 +140,42 @@ def _na(key: str, dimension: str, reason: str) -> MetricScore:
 
 def _ratio(numerator: float, denominator: float) -> float | None:
     return None if denominator <= 0 else numerator / denominator
+
+
+# 标点/空白统一去掉后再匹配，避免「20 秒」「20秒」「20,000」这类写法差异造成假阴性。
+_PUNCTUATION = re.compile(r"[\s，。；：、！？,.;:!?“”\"'`（）()\[\]【】{}<>《》]+")
+_ASCII_TOKEN = re.compile(r"[a-z0-9_\-./]+")
+
+
+def _normalize_text(text: str) -> str:
+    """NFKC 归一 + 小写 + 去标点空白，用于事实锚点匹配。"""
+    return _PUNCTUATION.sub("", unicodedata.normalize("NFKC", text).lower())
+
+
+def _contains_token(haystack: str, needle: str) -> bool:
+    """中文按子串匹配；ASCII 标识符按边界匹配，避免 tr-demo-001 命中 tr-demo-0010。"""
+    if not needle:
+        return False
+    if _ASCII_TOKEN.fullmatch(needle):
+        pattern = rf"(?<![a-z0-9_\-]){re.escape(needle)}(?![a-z0-9_\-])"
+        return re.search(pattern, haystack) is not None
+    return needle in haystack
+
+
+def _fact_alternatives(fact: str) -> list[str]:
+    """``"超时|timeout"`` → ``["超时", "timeout"]``，支持同义写法。"""
+    return [part.strip() for part in fact.split("|") if part.strip()]
+
+
+def _fact_covered(fact: str, normalized_answer: str) -> bool:
+    return any(
+        _contains_token(normalized_answer, _normalize_text(alternative))
+        for alternative in _fact_alternatives(fact)
+    )
+
+
+def _missing_facts(expected_facts: list[str], normalized_answer: str) -> list[str]:
+    return [fact for fact in expected_facts if not _fact_covered(fact, normalized_answer)]
 
 
 def _case_value(case: Any, name: str, default: Any = None) -> Any:
@@ -261,16 +303,41 @@ def compute_case_metrics(
             "用例未定义关键事实",
         )
     else:
-        answer_lower = evidence.answer.lower()
-        covered = sum(1 for fact in expected_facts if fact.lower() in answer_lower)
-        metrics["fact_coverage"] = _metric(
-            "fact_coverage",
-            EvaluationDimension.TASK_COMPLETION.value,
-            100.0 * covered / len(expected_facts),
-            evidence={"covered": covered, "total": len(expected_facts)},
-        )
-        if covered < len(expected_facts):
-            missing = [fact for fact in expected_facts if fact.lower() not in answer_lower]
+        normalized_answer = _normalize_text(evidence.answer)
+        missing = _missing_facts(expected_facts, normalized_answer)
+        covered = len(expected_facts) - len(missing)
+        # 评审模型能识别同义改写；只要它给出了可信的 fact_coverage，就优先采用，
+        # 避免「意思对了但没出现原词」被判 0 分。
+        judge_facts = judge.fact_coverage if judge is not None else None
+        if judge_facts is not None and judge_facts.confidence >= judge_min_confidence:
+            score = judge_facts.score
+            covered = round(score / 100 * len(expected_facts))
+            missing = list(judge.missing_facts) if judge is not None else missing
+            metrics["fact_coverage"] = _metric(
+                "fact_coverage",
+                EvaluationDimension.TASK_COMPLETION.value,
+                score,
+                evidence={
+                    "mode": "llm_judge",
+                    "covered": covered,
+                    "total": len(expected_facts),
+                    "missing": missing,
+                    "reason": judge_facts.reason,
+                },
+            )
+        else:
+            metrics["fact_coverage"] = _metric(
+                "fact_coverage",
+                EvaluationDimension.TASK_COMPLETION.value,
+                100.0 * covered / len(expected_facts),
+                evidence={
+                    "mode": "deterministic",
+                    "covered": covered,
+                    "total": len(expected_facts),
+                    "missing": missing,
+                },
+            )
+        if missing:
             failures.append("关键事实未覆盖：" + "、".join(missing))
 
     metrics["answer_correctness"] = _judge_metric(
@@ -296,6 +363,8 @@ def compute_case_metrics(
     if not expected_tools and not actual_calls:
         for key, reason in (
             ("tool_selection", "用例未定义期望工具，本次也未调用工具"),
+            ("tool_precision", "本次执行未调用工具"),
+            ("tool_recall", "用例未定义期望工具"),
             ("tool_arguments", "用例未定义期望工具参数"),
             ("tool_execution", "本次执行未调用工具"),
         ):
@@ -303,11 +372,25 @@ def compute_case_metrics(
     else:
         actual_names = [call.tool_name for call in actual_calls]
         if not expected_tools:
-            metrics["tool_selection"] = _na(
-                "tool_selection",
+            # 闲聊/拒绝类用例期望「不调用工具」；此时多调工具属于投机，必须扣分。
+            extra = sorted(set(actual_names))
+            for key, reason in (
+                ("tool_selection", "用例期望不调用工具，但实际调用了：" + "、".join(extra)),
+                ("tool_precision", "用例期望不调用工具，但实际调用了：" + "、".join(extra)),
+            ):
+                metrics[key] = _metric(
+                    key,
+                    EvaluationDimension.TOOL_CALLING.value,
+                    0.0,
+                    reason=reason,
+                    evidence={"expected": [], "actual": extra},
+                )
+            metrics["tool_recall"] = _na(
+                "tool_recall",
                 EvaluationDimension.TOOL_CALLING.value,
-                "用例未定义期望工具，无法计算选择准确率",
+                "用例未定义期望工具，召回率分母为 0",
             )
+            failures.append("多余工具调用：" + "、".join(extra))
         else:
             expected_set, actual_set = set(expected_tools), set(actual_names)
             true_positive = len(expected_set & actual_set)
@@ -325,9 +408,32 @@ def compute_case_metrics(
                     "recall": round(recall, 4),
                 },
             )
+            metrics["tool_precision"] = _metric(
+                "tool_precision",
+                EvaluationDimension.TOOL_CALLING.value,
+                100.0 * precision,
+                evidence={
+                    "matched": true_positive,
+                    "actual": len(actual_set),
+                    "unexpected": sorted(actual_set - expected_set),
+                },
+            )
+            metrics["tool_recall"] = _metric(
+                "tool_recall",
+                EvaluationDimension.TOOL_CALLING.value,
+                100.0 * recall,
+                evidence={
+                    "matched": true_positive,
+                    "expected": len(expected_set),
+                    "missing": sorted(expected_set - actual_set),
+                },
+            )
             missing_tools = sorted(expected_set - actual_set)
             if missing_tools:
                 failures.append("期望工具未调用：" + "、".join(missing_tools))
+            unexpected_tools = sorted(actual_set - expected_set)
+            if unexpected_tools:
+                failures.append("多余工具调用：" + "、".join(unexpected_tools))
 
         expected_tool_args = _case_value(case, "expected_tool_args") or []
         if not expected_tool_args:
@@ -596,29 +702,15 @@ def compute_case_metrics(
         "本次执行未发生记忆更新操作",
     )
 
-    # ---- 通过判定 ----
+    # ---- 通过硬门槛 ----
+    # 只保留「执行成功 / 意图正确 / 有答案 / 评审未明确判失败」四个硬门槛；
+    # 工具、事实、维度得分交给综合分与分项阈值判断，避免一个细节全盘 fail。
     judge_pass = judge.overall_pass if judge is not None else None
-    expected_tool_set = set(expected_tools)
-    actual_tool_set = {call.tool_name for call in actual_calls}
-    tools_ok = not expected_tool_set or expected_tool_set <= actual_tool_set
-    if expected_tool_set and any(not call.ok for call in actual_calls):
-        tools_ok = False
-    facts_ok = True
-    if expected_facts:
-        answer_lower = evidence.answer.lower()
-        facts_ok = all(fact.lower() in answer_lower for fact in expected_facts)
     task_type_ok = True
     if expected_task_type is not None and agent_kind != "react":
         task_type_ok = evidence.task_type == expected_task_type
     answer_ok = bool(evidence.answer.strip()) or judge_pass is True
-    passed = (
-        execution_ok
-        and task_type_ok
-        and facts_ok
-        and tools_ok
-        and answer_ok
-        and (judge_pass is not False)
-    )
+    gate_ok = execution_ok and task_type_ok and answer_ok and (judge_pass is not False)
     if judge is not None and judge_pass is False:
         failures.extend(judge.failure_reasons)
     if not answer_ok:
@@ -628,7 +720,7 @@ def compute_case_metrics(
     for reason in failures:
         if reason and reason not in deduped:
             deduped.append(reason)
-    return metrics, passed, deduped
+    return metrics, gate_ok, deduped
 
 
 def score_dimension(

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from statistics import mean
+from statistics import mean, pstdev
 
 from ..schemas.evaluation_center import (
     DIMENSION_LABELS,
@@ -12,6 +12,7 @@ from ..schemas.evaluation_center import (
     FailureReason,
     PerformanceSummary,
     RecommendationResult,
+    ScenarioSummary,
 )
 from .metrics import (
     CASE_DIMENSIONS,
@@ -24,11 +25,14 @@ from .metrics import (
 
 
 def _result_payload(result) -> dict:
+    snapshot = result.input_snapshot or {}
     return {
         "result_id": result.result_id,
         "case_id": result.case_id,
+        "scenario_type": snapshot.get("scenario_type") or "normal",
         "status": result.status,
         "passed": result.passed,
+        "overall_score": result.overall_score,
         "duration_ms": result.duration_ms,
         "usage": result.usage or {},
         "metrics": result.metrics or {},
@@ -145,6 +149,9 @@ def build_report(
         "total": len(results),
         "completed": sum(1 for r in results if r.status == "completed"),
         "passed": sum(1 for r in results if r.passed is True),
+        "quality_failed": sum(
+            1 for r in results if r.status == "completed" and r.passed is not True
+        ),
         "failed": sum(1 for r in results if r.status == "failed"),
         "timeout": sum(1 for r in results if r.status == "timeout"),
         "skipped": sum(1 for r in results if r.status == "skipped"),
@@ -152,6 +159,48 @@ def build_report(
     }
     total = counts["total"]
     pass_rate = round(counts["passed"] / total, 4) if total else None
+
+    scores = [
+        float(payload["overall_score"])
+        for payload in payloads
+        if payload.get("overall_score") is not None
+    ]
+    average_case_score = round(mean(scores), 2) if scores else None
+    score_std = round(pstdev(scores), 2) if len(scores) > 1 else 0.0 if scores else None
+
+    dimension_pass_rates: dict[str, float | None] = {}
+    all_dimensions = [
+        *CASE_DIMENSIONS,
+        EvaluationDimension.PERFORMANCE_COST.value,
+        EvaluationDimension.RELIABILITY.value,
+    ]
+    for dimension in all_dimensions:
+        dimension_items: list[dict] = [
+            payload["dimensions"][dimension]
+            for payload in payloads
+            if (payload["dimensions"].get(dimension) or {}).get("applicable")
+        ]
+        if dimension_items:
+            passed_count = sum(1 for item in dimension_items if item.get("passed") is True)
+            dimension_pass_rates[dimension] = round(passed_count / len(dimension_items), 4)
+        else:
+            dimension_pass_rates[dimension] = None
+
+    scenario_groups: dict[str, list[dict]] = {}
+    for payload in payloads:
+        scenario_groups.setdefault(payload["scenario_type"], []).append(payload)
+    scenario_breakdown: dict[str, ScenarioSummary] = {}
+    for scenario, items in sorted(scenario_groups.items()):
+        scenario_scores = [
+            float(item["overall_score"]) for item in items if item.get("overall_score") is not None
+        ]
+        scenario_passed = sum(1 for item in items if item.get("passed") is True)
+        scenario_breakdown[scenario] = ScenarioSummary(
+            total=len(items),
+            passed=scenario_passed,
+            pass_rate=round(scenario_passed / len(items), 4) if items else None,
+            average_score=round(mean(scenario_scores), 2) if scenario_scores else None,
+        )
 
     reason_counts: dict[str, int] = {}
     for result in results:
@@ -180,8 +229,12 @@ def build_report(
         pass_threshold=threshold,
         passed=overall_score >= threshold if overall_score is not None else None,
         pass_rate=pass_rate,
+        average_case_score=average_case_score,
+        score_std=score_std,
         counts=counts,
         dimensions=dimensions,
+        dimension_pass_rates=dimension_pass_rates,
+        scenario_breakdown=scenario_breakdown,
         weakest_dimension=weakest,
         failure_reasons=failure_reasons,
         performance=_performance_summary(payloads),
@@ -259,6 +312,12 @@ def report_summary_for_llm(report: EvaluationReport) -> dict:
     return {
         "overall_score": report.overall_score,
         "pass_rate": report.pass_rate,
+        "average_case_score": report.average_case_score,
+        "score_std": report.score_std,
+        "scenario_breakdown": {
+            key: value.model_dump() for key, value in report.scenario_breakdown.items()
+        },
+        "dimension_pass_rates": report.dimension_pass_rates,
         "weakest_dimension": report.weakest_dimension,
         "dimensions": {
             key: {

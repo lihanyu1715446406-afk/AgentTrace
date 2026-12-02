@@ -55,10 +55,12 @@ def render_markdown_report(
         "",
         "## 总览",
         "",
-        "| 综合分 | 实际通过率 | 及格阈值 | 是否达标 | 证据不足 |",
-        "|---|---|---|---|---|",
+        ("| 综合分 | 用例均分 | 分数标准差 | 实际通过率 | 及格阈值 | 是否达标 | 证据不足 |"),
+        "|---|---|---|---|---|---|---|",
         (
             f"| {_score(report.get('overall_score'))} | "
+            f"{_score(report.get('average_case_score'))} | "
+            f"{_score(report.get('score_std'))} | "
             f"{_score((report.get('pass_rate') or 0) * 100)}% | "
             f"{_cell(report.get('pass_threshold'))} | "
             f"{'是' if report.get('passed') else '否'} | "
@@ -67,16 +69,19 @@ def render_markdown_report(
         "",
         "## 七维得分",
         "",
-        "| 维度 | 得分 | 权重 | 状态 | 说明 |",
-        "|---|---|---|---|---|",
+        "| 维度 | 得分 | 权重 | 通过率 | 状态 | 说明 |",
+        "|---|---|---|---|---|---|",
     ]
     dimensions = report.get("dimensions") or {}
+    dimension_pass_rates = report.get("dimension_pass_rates") or {}
     for key, dimension in dimensions.items():
+        pass_rate = dimension_pass_rates.get(key)
         lines.append(
-            "| {label} | {score} | {weight} | {status} | {reason} |".format(
+            "| {label} | {score} | {weight} | {pass_rate} | {status} | {reason} |".format(
                 label=_cell(dimension.get("label") or key),
                 score=_score(dimension.get("score")),
                 weight=_cell(dimension.get("weight")),
+                pass_rate=("N/A" if pass_rate is None else f"{float(pass_rate) * 100:.1f}%"),
                 status="参与" if dimension.get("applicable") else "N/A",
                 reason=_cell(dimension.get("reason") or ""),
             )
@@ -87,21 +92,50 @@ def render_markdown_report(
             "",
             "## 用例统计",
             "",
-            "| 总用例 | 已完成 | 通过 | 未通过 | 超时 | 跳过 |",
-            "|---|---|---|---|---|---|",
+            "| 总用例 | 已完成 | 通过 | 质量未通过 | 执行失败 | 超时 | 跳过 |",
+            "|---|---|---|---|---|---|---|",
         ]
     )
     counts = report.get("counts") or {}
     lines.append(
-        "| {total} | {completed} | {passed} | {failed} | {timeout} | {skipped} |".format(
+        (
+            "| {total} | {completed} | {passed} | {quality_failed} | "
+            "{failed} | {timeout} | {skipped} |"
+        ).format(
             total=_cell(counts.get("total")),
             completed=_cell(counts.get("completed")),
             passed=_cell(counts.get("passed")),
+            quality_failed=_cell(counts.get("quality_failed")),
             failed=_cell(counts.get("failed")),
             timeout=_cell(counts.get("timeout")),
             skipped=_cell(counts.get("skipped")),
         )
     )
+
+    scenario_breakdown = report.get("scenario_breakdown") or {}
+    lines.extend(
+        [
+            "",
+            "## 分层统计",
+            "",
+            "| 场景 | 样本数 | 通过 | 通过率 | 均分 |",
+            "|---|---|---|---|---|",
+        ]
+    )
+    if scenario_breakdown:
+        for scenario, summary in scenario_breakdown.items():
+            pass_rate = summary.get("pass_rate")
+            lines.append(
+                "| {scenario} | {total} | {passed} | {pass_rate} | {score} |".format(
+                    scenario=_cell(scenario),
+                    total=_cell(summary.get("total")),
+                    passed=_cell(summary.get("passed")),
+                    pass_rate=("N/A" if pass_rate is None else f"{float(pass_rate) * 100:.1f}%"),
+                    score=_score(summary.get("average_score")),
+                )
+            )
+    else:
+        lines.append("| - | 0 | 0 | N/A | N/A |")
 
     performance = report.get("performance") or {}
     lines.extend(
@@ -119,7 +153,7 @@ def render_markdown_report(
             f"{_cost(performance.get('judge_cost'))}）",
             f"- 单用例成本：{_cost(performance.get('cost_per_case'))}",
             "",
-            "## 主要失败原因",
+            "## 主要扣分原因",
             "",
         ]
     )

@@ -1,0 +1,98 @@
+name: Evaluation
+
+on:
+  workflow_dispatch:
+  schedule:
+    # 每天 UTC 18:00（北京时间次日 02:00）跑一次真实评测，成本较高，不在 PR 上触发。
+    - cron: "0 18 * * *"
+
+jobs:
+  evaluate:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: agenttrace
+          POSTGRES_PASSWORD: agenttrace
+          POSTGRES_DB: agenttrace
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U agenttrace -d agenttrace"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      qdrant:
+        image: qdrant/qdrant:latest
+        ports:
+          - 6333:6333
+    env:
+      POSTGRES_HOST: localhost
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: agenttrace
+      POSTGRES_PASSWORD: agenttrace
+      POSTGRES_DB: agenttrace
+      QDRANT_URL: http://localhost:6333
+      DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+      SILICONFLOW_API_KEY: ${{ secrets.SILICONFLOW_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: uv sync
+      - name: Check credentials
+        id: creds
+        run: |
+          if [ -z "$DEEPSEEK_API_KEY" ]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Evaluation skipped::DEEPSEEK_API_KEY 未配置，跳过真实评测"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Wait for Qdrant
+        if: steps.creds.outputs.ready == 'true'
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:6333/readyz >/dev/null; then
+              echo "Qdrant ready"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Qdrant not ready"
+          exit 1
+      - name: Migrate database
+        if: steps.creds.outputs.ready == 'true'
+        run: uv run python -m alembic -c backend/alembic.ini upgrade head
+      - name: Seed demo traces
+        if: steps.creds.outputs.ready == 'true'
+        run: uv run python scripts/seed_demo_data.py
+      - name: Seed knowledge (optional)
+        if: steps.creds.outputs.ready == 'true'
+        run: |
+          if [ -z "$SILICONFLOW_API_KEY" ]; then
+            echo "::notice::SILICONFLOW_API_KEY 未配置，跳过知识库入库"
+            exit 0
+          fi
+          uv run python scripts/ingest_knowledge.py
+      - name: Seed evaluation memory
+        if: steps.creds.outputs.ready == 'true'
+        run: uv run python scripts/seed_eval_memory.py
+      - name: Run smoke evaluation gate
+        if: steps.creds.outputs.ready == 'true'
+        run: |
+          uv run python scripts/eval_ci.py \
+            --agent planning \
+            --tags smoke \
+            --min-pass-rate 0.6 \
+            --output-dir artifacts/evaluation
+      - name: Upload evaluation report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: evaluation-report
+          path: artifacts/evaluation
+          if-no-files-found: ignore

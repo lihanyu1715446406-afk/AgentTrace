@@ -29,6 +29,7 @@ _JUDGE_PROMPT = """你是 AgentTrace 的独立评测裁判（LLM-as-a-Judge）�
 评分字段（每个维度都用「分数 + 置信度 + 理由」三个扁平字段）：
 - correctness / correctness_confidence / correctness_reason
 - completeness / completeness_confidence / completeness_reason
+- fact_coverage / fact_coverage_confidence / fact_coverage_reason
 - plan_reasonableness / plan_reasonableness_confidence / plan_reasonableness_reason
 - context_relevance / context_relevance_confidence / context_relevance_reason
 - answer_faithfulness / answer_faithfulness_confidence / answer_faithfulness_reason
@@ -37,7 +38,9 @@ _JUDGE_PROMPT = """你是 AgentTrace 的独立评测裁判（LLM-as-a-Judge）�
 1. 分数为 0-100 的数字，置信度为 0-1 的数字，理由为一句话中文。
 2. 如果某维度没有证据（例如没有答案、没有计划、没有检索结果），该分数必须返回 null，
    并在 not_applicable_reasons 里说明原因；绝对不要用 0 分代替“无证据”。
-3. correctness/completeness 只在有实际答案时评分；plan_reasonableness 只在有计划时评分；
+3. correctness/completeness 只在有实际答案时评分；fact_coverage 只在 expected_facts
+   非空时评分，按「语义上覆盖了多少条期望事实」打分（允许同义改写），并把未覆盖的事实
+   原样放进 missing_facts；plan_reasonableness 只在有计划时评分；
    context_relevance/answer_faithfulness 只在有知识检索结果时评分。
 4. overall_pass 表示这次任务是否实际完成并满足要求；无法判断时返回 null。
 5. failure_reasons 用简短中文列出失败原因；suggestions 给出可执行的改进建议。
@@ -73,6 +76,10 @@ class _RawJudgeVerdict(BaseModel):
     completeness: float | None = None
     completeness_confidence: float | None = None
     completeness_reason: str = ""
+    fact_coverage: float | None = None
+    fact_coverage_confidence: float | None = None
+    fact_coverage_reason: str = ""
+    missing_facts: list[str] = Field(default_factory=list)
     plan_reasonableness: float | None = None
     plan_reasonableness_confidence: float | None = None
     plan_reasonableness_reason: str = ""
@@ -116,6 +123,10 @@ def _to_verdict(raw: _RawJudgeVerdict) -> JudgeVerdict:
         completeness=_judge_score(
             raw.completeness, raw.completeness_confidence, raw.completeness_reason
         ),
+        fact_coverage=_judge_score(
+            raw.fact_coverage, raw.fact_coverage_confidence, raw.fact_coverage_reason
+        ),
+        missing_facts=list(raw.missing_facts),
         plan_reasonableness=_judge_score(
             raw.plan_reasonableness,
             raw.plan_reasonableness_confidence,
@@ -153,7 +164,8 @@ def _case_payload(case: Any) -> dict:
         "golden_answer": get("golden_answer"),
         "expected_task_type": get("expected_task_type"),
         "expected_tool_names": get("expected_tool_names") or [],
-        "expected_facts": get("expected_facts") or [],
+        # 数据集里的 "超时|timeout" 是给确定性匹配的同义写法；给评审模型看规范表述即可。
+        "expected_facts": [str(f).split("|")[0] for f in (get("expected_facts") or [])],
         "expected_plan_steps": get("expected_plan_steps") or [],
         "expected_document_ids": get("expected_document_ids") or [],
         "expected_sources": get("expected_sources") or [],

@@ -350,6 +350,8 @@ class JudgeVerdict(BaseModel):
 
     correctness: JudgeScore | None = None
     completeness: JudgeScore | None = None
+    fact_coverage: JudgeScore | None = None
+    missing_facts: list[str] = Field(default_factory=list)
     plan_reasonableness: JudgeScore | None = None
     context_relevance: JudgeScore | None = None
     answer_faithfulness: JudgeScore | None = None
@@ -452,6 +454,15 @@ class PerformanceSummary(BaseModel):
     case_count: int = 0
 
 
+class ScenarioSummary(BaseModel):
+    """按场景分层的统计，用于检查正常/异常/边界样本是否被某类问题拖垮。"""
+
+    total: int = 0
+    passed: int = 0
+    pass_rate: float | None = None
+    average_score: float | None = None
+
+
 class EvaluationReport(BaseModel):
     task_id: str
     dataset_id: str
@@ -463,8 +474,12 @@ class EvaluationReport(BaseModel):
     pass_threshold: float = 60.0
     passed: bool | None = None
     pass_rate: float | None = None
+    average_case_score: float | None = None
+    score_std: float | None = None
     counts: dict[str, int] = Field(default_factory=dict)
     dimensions: dict[str, DimensionScore] = Field(default_factory=dict)
+    dimension_pass_rates: dict[str, float | None] = Field(default_factory=dict)
+    scenario_breakdown: dict[str, ScenarioSummary] = Field(default_factory=dict)
     weakest_dimension: str | None = None
     failure_reasons: list[FailureReason] = Field(default_factory=list)
     performance: PerformanceSummary = Field(default_factory=PerformanceSummary)
@@ -586,6 +601,7 @@ __all__ = [
     "PerformanceSummary",
     "RecommendationResult",
     "SCENARIO_LABELS",
+    "ScenarioSummary",
     "ScenarioType",
     "TASK_STATUS_LABELS",
     "TokenUsageEvidence",

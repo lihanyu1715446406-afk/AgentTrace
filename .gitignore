@@ -33,6 +33,9 @@ Thumbs.db
 # 日志
 *.log
 
+# 评测产物（CI 本地输出）
+artifacts/
+
 # 学习文档（不提交；仅保留 00-项目规划 与 PROJECT_STATUS.md）
 docs/02-Agent基础/
 docs/03-Tool-Calling/
