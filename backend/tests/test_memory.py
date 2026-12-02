@@ -46,6 +46,19 @@ async def test_recall_by_keyword_and_type(session_factory, seeded) -> None:
     assert only_episodic.hits[0].project_id == seeded["project_id"]
 
 
+async def test_recall_expands_english_query_to_chinese(session_factory, seeded) -> None:
+    manager = MemoryManager(session_factory)
+    await manager.record(
+        seeded["project_id"],
+        MemoryType.EPISODIC,
+        "支付回调因下游服务响应缓慢导致上游超时",
+    )
+
+    hits = await manager.recall(seeded["project_id"], "payment timeout incidents")
+    assert hits.hits
+    assert "支付" in hits.hits[0].content
+
+
 async def test_update_memory(session_factory, seeded) -> None:
     manager = MemoryManager(session_factory)
     created = await manager.record(seeded["project_id"], MemoryType.SEMANTIC, "旧结论")

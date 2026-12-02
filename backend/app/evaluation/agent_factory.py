@@ -55,7 +55,7 @@ def build_agent(
     """按任务配置构建真实 Agent。"""
     cfg = config or {}
     if agent_kind == AgentKind.REACT.value:
-        return DiagnoseAgent(llm, tools)
+        return DiagnoseAgent(llm, tools, system_prompt=cfg.get("system_prompt"))
     if agent_kind == AgentKind.PLANNING.value:
         return PlanningAgent(llm, tools, max_replan=int(cfg.get("max_replan", 3)))
     if agent_kind == AgentKind.MULTI_AGENT.value:

@@ -8,6 +8,7 @@ from sqlalchemy import case, func, select
 
 from ..models import Project, Span, TokenUsage, Trace
 from .base import BaseRepository
+from .trace_filters import business_trace_filter
 
 
 def _day_key(value: date) -> str:
@@ -20,23 +21,44 @@ class OverviewRepository(BaseRepository):
 
     async def summary(self, limit: int = 10, days: int = 30) -> dict:
         """返回 trace/span/project 计数、token 成本汇总、最近 trace 与按天趋势。"""
-        total_traces = await self.session.scalar(select(func.count()).select_from(Trace)) or 0
-        failed_traces = (
+        total_traces = (
             await self.session.scalar(
-                select(func.count()).select_from(Trace).where(Trace.status == "failed")
+                select(func.count()).select_from(Trace).where(business_trace_filter())
             )
             or 0
         )
-        total_spans = await self.session.scalar(select(func.count()).select_from(Span)) or 0
+        failed_traces = (
+            await self.session.scalar(
+                select(func.count())
+                .select_from(Trace)
+                .where(Trace.status == "failed", business_trace_filter())
+            )
+            or 0
+        )
+        total_spans = (
+            await self.session.scalar(
+                select(func.count())
+                .select_from(Span)
+                .join(Trace, Span.trace_id == Trace.trace_id)
+                .where(business_trace_filter())
+            )
+            or 0
+        )
         total_projects = await self.session.scalar(select(func.count()).select_from(Project)) or 0
         total_tokens = (
             await self.session.scalar(
-                select(func.coalesce(func.sum(TokenUsage.total_tokens), 0)).select_from(TokenUsage)
+                select(func.coalesce(func.sum(TokenUsage.total_tokens), 0))
+                .select_from(TokenUsage)
+                .join(Trace, TokenUsage.trace_id == Trace.trace_id)
+                .where(business_trace_filter())
             )
             or 0
         )
         total_cost = await self.session.scalar(
-            select(func.sum(TokenUsage.estimated_cost)).select_from(TokenUsage)
+            select(func.sum(TokenUsage.estimated_cost))
+            .select_from(TokenUsage)
+            .join(Trace, TokenUsage.trace_id == Trace.trace_id)
+            .where(business_trace_filter())
         )
 
         by_model_rows = (
@@ -45,14 +67,21 @@ class OverviewRepository(BaseRepository):
                     TokenUsage.model_name,
                     func.sum(TokenUsage.total_tokens).label("total_tokens"),
                     func.sum(TokenUsage.estimated_cost).label("estimated_cost"),
-                ).group_by(TokenUsage.model_name)
+                )
+                .select_from(TokenUsage)
+                .join(Trace, TokenUsage.trace_id == Trace.trace_id)
+                .where(business_trace_filter())
+                .group_by(TokenUsage.model_name)
             )
         ).all()
 
         recent_rows = list(
             (
                 await self.session.execute(
-                    select(Trace).order_by(Trace.started_at.desc()).limit(limit)
+                    select(Trace)
+                    .where(business_trace_filter())
+                    .order_by(Trace.started_at.desc())
+                    .limit(limit)
                 )
             )
             .scalars()
@@ -74,7 +103,7 @@ class OverviewRepository(BaseRepository):
                     func.sum(case((Trace.status == "failed", 1), else_=0)).label("failed_count"),
                 )
                 .select_from(Trace)
-                .where(Trace.started_at >= since)
+                .where(Trace.started_at >= since, business_trace_filter())
                 .group_by(day_expr)
             )
         ).all()
@@ -88,7 +117,7 @@ class OverviewRepository(BaseRepository):
                 )
                 .select_from(TokenUsage)
                 .join(Trace, TokenUsage.trace_id == Trace.trace_id)
-                .where(Trace.started_at >= since)
+                .where(Trace.started_at >= since, business_trace_filter())
                 .group_by(day_expr)
             )
         ).all()

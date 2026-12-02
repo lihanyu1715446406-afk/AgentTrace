@@ -158,6 +158,19 @@ passed = 执行成功 AND 意图正确 AND 答案非空 AND 评审未明确判�
 - 工具维度同时记录 `tool_selection`（F1）、`tool_precision`（多调即扣分）和
   `tool_recall`（漏调即扣分）；闲聊类用例若实际调用了工具，精确率直接记 0。
 
+### 3.4 业务数据隔离与 Agent 提示
+
+- **评测 Trace 隔离**：Runner 写入的 Trace 标记 `metadata.source = "evaluation"`；
+  业务 Trace 列表、项目级成本聚合与 Overview 默认排除评测 Trace。这样
+  「项目共有几条 Trace / 平均成本」类用例不会被评测自身写入的数据污染；
+  评测结果里的 Trace ID 仍可在同项目 Trace 详情页查看。
+- **ReAct 工具提示**：`DiagnoseAgent` 内置系统提示，明确 `span_query` 用于失败/错误
+  分析、`trace_query` 用于概览、只调必要工具；根因类问题可结合知识库/历史记忆，
+  证据不足时使用「可能 / 需进一步确认」表述。
+- **跨语言记忆召回**：关键词记忆检索前做中英同义词扩展（payment↔支付、
+  timeout↔超时等），弥补无 embedding 时英文查询无法命中中文记忆的问题；
+  语义模式不使用扩展，避免稀释向量。
+
 ---
 
 ## 4. 执行生命周期
@@ -290,6 +303,9 @@ RAG/Memory 15 条、`smoke` 11 条。历史运行基于扩展前的 5/8 条版�
 | planning-real-v2 | Planning | 5 | 89.84 | 100% | 扁平评审 schema 修复后全部拿到语义评分 |
 | react-rag-memory-v1 | ReAct | 8 | **92.31** | 100% | RAG 77.81、Memory 83.33；Planning 正确 N/A 并重归一化 |
 | planning-smoke-v3 | Planning | 2 | 92.46 | 100% | 新增 `tool_precision` 后暴露「多余工具调用」扣分；综合分仍达标 |
+| react-full-v1 | ReAct | 65 | 88.33 | 84.62% | 首轮完整评测：暴露评测 Trace 自污染、工具选择、跨语言记忆 3 类问题 |
+| react-full-v2 | ReAct | 65 | 93.62 | 98.46% | 隔离评测 Trace + ReAct 提示 + 同义词扩展后仅剩 1 条 |
+| react-full-v3 | ReAct | 65 | **93.82** | **100%** | 修正最后一条缺 trace_id 的用例后 65/65 全通过 |
 
 CI 冒烟门禁（`scripts/eval_ci.py --tags smoke --min-pass-rate 0.6`）会输出
 `artifacts/evaluation/eval-report.json` 与 `eval-report.md`；失败用例可通过

@@ -44,8 +44,8 @@
 
 | 项 | 结果 |
 |---|---|
-| 后端测试 | ✅ 96 passed（含 Evaluation Center 15 项） |
-| ruff / format / mypy | ✅ All checks passed / 171 files formatted / 0 errors（154 files） |
+| 后端测试 | ✅ 98 passed（含 Evaluation Center 15 项） |
+| ruff / format / mypy | ✅ All checks passed / 173 files formatted / 0 errors（156 files） |
 | 前端 tsc / build | ✅ 通过；3653 modules，页面级 chunk + 3 vendor chunk |
 | 真实评测 | ✅ Planning 5/5：v2 89.84；ReAct 8/8（含 RAG/Memory）：92.31，RAG 77.81、Memory 83.33；Planning 对 ReAct 正确 N/A |
 | 版本对比 | ✅ v1 90.71 vs v2 89.84，同数据集/同权重可比；性能成本表与趋势可用 |
@@ -188,10 +188,11 @@
 ## 下一步
 
 - M0~M8 + Evaluation Center 已完成并验收；5 项遗留优化全部完成并验证。
-- 后端回归验证 ✅：`uv run ruff check`（All checks passed）、`uv run ruff format --check`（171 files formatted）、`uv run pytest`（96 passed）、`uv run mypy`（0 errors，154 files）。
+- 后端回归验证 ✅：`uv run ruff check`（All checks passed）、`uv run ruff format --check`（173 files formatted）、`uv run pytest`（98 passed）、`uv run mypy`（0 errors，156 files）。
 - 前端验证 ✅：`tsc --noEmit` 通过；`npm run build`（6.87s，页面级 chunk + vendor chunk；ECharts 已按需引入）。
 - Evaluation Center 真实评测 ✅：Planning 5/5：v2 89.84；ReAct 8/8（含 RAG/Memory）：92.31，RAG 77.81、Memory 83.33；Planning 对 ReAct 正确 N/A 并重归一化；版本对比/性能成本表/趋势可用。
 - 评测集与指标加固 ✅（2026-12-02）：标准集扩到 65 条并分层；新增 `tool_precision` / `tool_recall`、事实同义匹配与评审 `fact_coverage`；单用例通过改为「硬门槛 + 综合分阈值」；新增 `scenario_breakdown` / `dimension_pass_rates` 与 CI 门禁 `scripts/eval_ci.py`。
+- 完整评测暴露问题后的首批优化 ✅（2026-12-02）：评测 Trace 按 `metadata.source` 与业务查询隔离；ReAct 增加工具/根因分析系统提示；关键词记忆检索增加中英同义词扩展；修正两条缺少 trace_id 的标准用例与身份期望事实。
 - pre-commit ✅：`git init` + `uv run pre-commit install` 已装到 `.git/hooks/pre-commit`；`uv run pre-commit run --all-files` 三 hook（ruff / ruff-format / mypy）全 Passed。
 - 换行符统一 ✅：新增 `.gitattributes`（`* text=auto eol=lf`），消掉 Windows `git add` 的 CRLF 警告。
 
