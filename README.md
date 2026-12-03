@@ -84,7 +84,8 @@ flowchart LR
 |---|---|
 | 总览 | 全局指标、模型 Token 占比、最近 Trace |
 | Trace 浏览器 | 按项目 + API Key 查询 Trace 列表 |
-| Trace 详情 | spans + token 用量 |
+| Trace 详情 | Span 瀑布图、耗时占比与 Token 用量 |
+| AI 诊断 | 查看调度角色、各角色的分析证据与最终报告 |
 | 评估中心 | 七维评分、评测任务/数据集、真实 Trace 证据、版本对比 |
 | 知识库 | 知识库文档列表 |
 
@@ -93,6 +94,8 @@ flowchart LR
 ![Trace 浏览器](docs/images/trace-explorer.png)
 
 ![Trace 详情](docs/images/trace-detail.png)
+
+![AI 诊断的角色调度管线与 Trace 分析](docs/images/diagnose.png)
 
 ![评估中心](docs/images/eval-dashboard.png)
 
