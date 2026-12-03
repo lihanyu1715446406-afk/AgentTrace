@@ -48,26 +48,11 @@ AgentTrace 是一个基于 **Multi-Agent** 的 AI Agent **自主诊断与优化�
 
 ## 系统架构
 
-```mermaid
-flowchart LR
-    Agent["业务 Agent<br/>(LangGraph / LangChain)"] -->|"SDK 无侵入埋点"| SDK["Python SDK<br/>Tracer · Trace · Span · Token"]
-    SDK -->|"HTTP 异步上报 · X-API-Key 鉴权"| Backend["FastAPI 后端<br/>REST API"]
-    Backend -->|"SQLAlchemy asyncio"| PG["PostgreSQL<br/>Trace / 记忆 / 项目"]
-    Backend -->|"向量检索"| QD["Qdrant<br/>RAG 知识库"]
-    Backend -->|"REST JSON"| Web["React Dashboard<br/>6 页"]
-    Backend -->|"MCP stdio"| MCPS["MCP Server<br/>只读诊断工具"]
-```
+![系统架构](docs/images/architecture.png)
 
 ## 诊断流水线
 
-```mermaid
-flowchart LR
-    Input["诊断请求"] --> P["Planning<br/>任务拆解 / 动态规划"]
-    P --> M["Multi-Agent<br/>Supervisor + Trace / Error / Cost 分析"]
-    M --> R["Reflection<br/>证据检查 / 一致性检查"]
-    R --> E["Evaluation<br/>指标 + LLM-as-a-Judge"]
-    E --> Out["诊断报告"]
-```
+![诊断流水线](docs/images/pipeline.png)
 
 四个阶段各司其职：
 
