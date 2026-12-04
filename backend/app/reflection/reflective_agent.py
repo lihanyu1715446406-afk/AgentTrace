@@ -59,6 +59,14 @@ class ReflectiveDiagnoser:
             parts.append("以下结论缺证据，请补充工具数据后重新给出：\n- " + "\n- ".join(missing))
         if contradicted:
             parts.append("以下结论与工具数据矛盾，请修正：\n- " + "\n- ".join(contradicted))
+        unverifiable = [
+            c.claim for c in reflection.claims if c.status == EvidenceStatus.UNVERIFIABLE
+        ]
+        if unverifiable:
+            parts.append(
+                "以下结论尚不可验证，请补充相关证据或明确标注待验证：\n- "
+                + "\n- ".join(unverifiable)
+            )
         if reflection.consistency_issues:
             parts.append(
                 "以下结论互相矛盾，请消除矛盾：\n- "

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
 from ..core.text import lexical_tokens
 from ..models import MemoryRecord
@@ -68,10 +68,9 @@ class MemoryRecordRepository(BaseRepository):
         normalized = query.strip()
         if not normalized:
             return []
-        pattern = f"%{normalized}%"
         stmt = select(MemoryRecord).where(
             MemoryRecord.project_id == project_id,
-            MemoryRecord.content.ilike(pattern),
+            MemoryRecord.content.icontains(normalized, autoescape=True),
         )
         if memory_type is not None:
             stmt = stmt.where(MemoryRecord.memory_type == memory_type)
@@ -80,14 +79,26 @@ class MemoryRecordRepository(BaseRepository):
         if exact:
             return exact
 
-        candidates = await self.list_by_project(project_id, memory_type, limit=200)
         query_tokens = lexical_tokens(normalized)
         if not query_tokens:
             return []
+        stmt = select(MemoryRecord).where(
+            MemoryRecord.project_id == project_id,
+            or_(
+                *[
+                    MemoryRecord.content.icontains(token, autoescape=True)
+                    for token in sorted(query_tokens)[:64]
+                ]
+            ),
+        )
+        if memory_type:
+            stmt = stmt.where(MemoryRecord.memory_type == memory_type)
         scored: list[tuple[float, MemoryRecord]] = []
-        for memory in candidates:
+        candidates = await self.session.stream_scalars(stmt.execution_options(yield_per=50))
+        async for memory in candidates:
             overlap = len(query_tokens & lexical_tokens(memory.content))
             if overlap:
                 scored.append((overlap / len(query_tokens), memory))
-        scored.sort(key=lambda item: (item[0], item[1].created_at), reverse=True)
+                scored.sort(key=lambda item: (item[0], item[1].created_at), reverse=True)
+                del scored[limit:]
         return [memory for _, memory in scored[:limit]]

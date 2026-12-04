@@ -1,5 +1,6 @@
+import { SoftTag as Tag } from "../../components/SoftTag";
 import { useMemo } from "react";
-import { Button, Card, Col, Row, Table, Tag } from "antd";
+import { Button, Card, Col, Row, Table } from "antd";
 import { PlusOutlined, ReloadOutlined } from "@ant-design/icons";
 import { Link, useNavigate } from "react-router-dom";
 import { Chart } from "../../components/Chart";
@@ -31,7 +32,7 @@ import {
 export default function EvaluationDashboard() {
   const navigate = useNavigate();
   const palette = useChartPalette();
-  const { data, loading, error, reload } = useAsync(getEvaluationDashboard);
+  const { data, loading, refreshing, error, reload } = useAsync(getEvaluationDashboard);
   const latest = data?.latest_task;
   const reportState = useAsync(
     () => (latest ? getTaskReport(latest.task_id) : Promise.resolve(null)),
@@ -78,6 +79,7 @@ export default function EvaluationDashboard() {
       series: [
         {
           type: "bar",
+        emphasis: { focus: "series" },
           barMaxWidth: 28,
           data: trendBars.map((task) => task.overall_score),
           itemStyle: {
@@ -97,7 +99,7 @@ export default function EvaluationDashboard() {
   }, [palette, trendBars]);
 
   if (loading && !data) return <LoadingSkeleton preset="overview" />;
-  if (error) return <PageError message={error} onRetry={reload} />;
+  if (error && !data) return <PageError message={error} onRetry={reload} />;
   if (!data) return null;
 
   const recentColumns = [
@@ -155,12 +157,13 @@ export default function EvaluationDashboard() {
 
   return (
     <div>
+      {error && data && <PageError message={error} onRetry={reload} />}
       <PageHeader
         title="评测总览"
         description="数据集化、可复现、可对比的 Agent 自动化评测"
         extra={
           <>
-            <Button icon={<ReloadOutlined />} loading={loading} onClick={reload}>
+            <Button icon={<ReloadOutlined />} loading={loading || refreshing} onClick={reload}>
               刷新
             </Button>
             <Button

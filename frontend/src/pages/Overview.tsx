@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { areaGradient } from "../utils/echarts";
 import { Button, Card, Col, Row, Segmented, Select, Space, Table } from "antd";
 import { ReloadOutlined } from "@ant-design/icons";
 import { Link, useNavigate } from "react-router-dom";
@@ -48,7 +49,7 @@ function tooltipStyle(p: ChartPalette) {
 export default function Overview() {
   const navigate = useNavigate();
   const palette = useChartPalette();
-  const { data, loading, error, reload } = useAsync<OverviewData>(() =>
+  const { data, loading, refreshing, error, reload } = useAsync<OverviewData>(() =>
     apiGet<OverviewData>("/overview")
   );
   const [range, setRange] = useState<RangeDays>(14);
@@ -83,6 +84,7 @@ export default function Overview() {
       {
         name: "成功",
         type: "bar",
+        emphasis: { focus: "series" },
         stack: "traces",
         barMaxWidth: 20,
         data: windowDaily.map((d) => d.success_count ?? 0),
@@ -96,6 +98,7 @@ export default function Overview() {
       {
         name: "失败",
         type: "bar",
+        emphasis: { focus: "series" },
         stack: "traces",
         barMaxWidth: 20,
         data: windowDaily.map((d) => d.failed_count),
@@ -111,6 +114,7 @@ export default function Overview() {
       series.push({
         name: "其他状态",
         type: "bar",
+        emphasis: { focus: "series" },
         stack: "traces",
         barMaxWidth: 20,
         data: otherCounts,
@@ -197,13 +201,13 @@ export default function Overview() {
         {
           name: "成本",
           type: "line",
-          data: windowDaily.map((d) => (d.cost == null ? 0 : Number(d.cost))),
+          data: windowDaily.map((d) => (d.cost == null ? null : Number(d.cost))),
           showSymbol: costPoints > 0 && costPoints <= 14,
           symbol: "circle",
           symbolSize: 6,
           lineStyle: { color: p.brand, width: 2 },
           itemStyle: { color: p.brand },
-          areaStyle: { color: p.brandSoft },
+          areaStyle: { color: areaGradient(p.brand) },
         },
       ],
     };
@@ -242,12 +246,14 @@ export default function Overview() {
   }, [data?.recent_traces, recentFilter]);
 
   if (loading && !data) return <LoadingSkeleton preset="overview" />;
-  if (error) return <PageError message={error} onRetry={reload} />;
+  if (error && !data) return <PageError message={error} onRetry={reload} />;
   if (!data) return null;
 
   const failureRate =
     data.total_traces > 0 ? (data.failed_traces / data.total_traces) * 100 : null;
-  const failureRateText = failureRate == null ? "-" : `${failureRate.toFixed(1)}%`;
+  const failureRateText = failureRate == null ? "-" : failureRate.toFixed(1);
+  const costText = formatCost(data.total_cost);
+  const dollarIndex = costText.indexOf("$");
   const hasRangeData = windowDaily.some(
     (d) => d.trace_count > 0 || d.token_count > 0 || Number(d.cost ?? 0) > 0
   );
@@ -300,6 +306,7 @@ export default function Overview() {
 
   return (
     <div>
+      {error && data && <PageError message={error} onRetry={reload} />}
       <PageHeader
         title="运行概况"
         description="总量为全部时间累计，趋势按天聚合；自动刷新仅重复请求同一接口。"
@@ -326,7 +333,7 @@ export default function Overview() {
             <Button
               size="small"
               icon={<ReloadOutlined />}
-              loading={loading}
+              loading={loading || refreshing}
               onClick={reload}
             >
               刷新
@@ -343,6 +350,7 @@ export default function Overview() {
           <StatCard
             title="失败率"
             value={failureRateText}
+            suffix={failureRate == null ? undefined : "%"}
             tone={data.failed_traces > 0 ? "critical" : "default"}
             hint={`${formatNumber(data.failed_traces)} / ${formatNumber(data.total_traces)} 条失败`}
           />
@@ -357,7 +365,7 @@ export default function Overview() {
           <StatCard title="Token 总数" value={formatNumber(data.total_tokens)} />
         </Col>
         <Col xs={12} sm={8} xl={4}>
-          <StatCard title="总成本" value={formatCost(data.total_cost)} />
+          <StatCard title="总成本" prefix={dollarIndex >= 0 ? costText.slice(0, dollarIndex + 1) : undefined} value={dollarIndex >= 0 ? costText.slice(dollarIndex + 1) : costText} />
         </Col>
       </Row>
 

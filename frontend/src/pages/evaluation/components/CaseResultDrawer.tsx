@@ -1,3 +1,4 @@
+import { SoftTag as Tag } from "../../../components/SoftTag";
 import {
   Alert,
   Descriptions,
@@ -5,7 +6,6 @@ import {
   Space,
   Table,
   Tabs,
-  Tag,
   Tooltip,
 } from "antd";
 import { Link } from "react-router-dom";
@@ -175,7 +175,7 @@ export function CaseResultDrawer({
               label: "概览",
               children: (
                 <div>
-                  <Descriptions size="small" bordered column={1}>
+                  <Descriptions size="small" className="meta-strip" column={1}>
                     <Descriptions.Item label="Trace">
                       {result.trace_id ? (
                         <Link to={`/traces/${result.trace_id}`}>

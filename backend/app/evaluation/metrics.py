@@ -152,30 +152,53 @@ def _normalize_text(text: str) -> str:
     return _PUNCTUATION.sub("", unicodedata.normalize("NFKC", text).lower())
 
 
-def _contains_token(haystack: str, needle: str) -> bool:
-    """中文按子串匹配；ASCII 标识符按边界匹配，避免 tr-demo-001 命中 tr-demo-0010。"""
-    if not needle:
-        return False
-    if _ASCII_TOKEN.fullmatch(needle):
-        pattern = rf"(?<![a-z0-9_\-]){re.escape(needle)}(?![a-z0-9_\-])"
-        return re.search(pattern, haystack) is not None
-    return needle in haystack
-
-
 def _fact_alternatives(fact: str) -> list[str]:
     """``"超时|timeout"`` → ``["超时", "timeout"]``，支持同义写法。"""
     return [part.strip() for part in fact.split("|") if part.strip()]
 
 
-def _fact_covered(fact: str, normalized_answer: str) -> bool:
-    return any(
-        _contains_token(normalized_answer, _normalize_text(alternative))
-        for alternative in _fact_alternatives(fact)
-    )
+_CLAUSE_BOUNDARY = re.compile(r"[，。；！？,;!?\n]")
+_CHINESE_NEGATION = re.compile(
+    r"(?:没有|并未|并无|未|无|不存在|不是|并非|排除|未见)"
+    r"(?:(?:发生|出现|发现|检测到|观察到|确认|任何|明显|发生过)){0,3}$"
+)
+_ENGLISH_NEGATION = re.compile(
+    r"\b(?:no|not|without|never|neither)"
+    r"(?:\s+(?:a|an|any|evidence|of|have|has|had|observed|detected|caused|by)){0,5}\s*$"
+)
 
 
-def _missing_facts(expected_facts: list[str], normalized_answer: str) -> list[str]:
-    return [fact for fact in expected_facts if not _fact_covered(fact, normalized_answer)]
+def _strip_numeric_grouping(text: str) -> str:
+    return re.sub(r"(?<=\d)[,，](?=\d{3}(?:\D|$))", "", text)
+
+
+def _fact_covered(fact: str, answer: str) -> bool:
+    """匹配事实锚点并排除紧邻的常见否定；复杂语义仍交给 LLM Judge。"""
+    answer = _strip_numeric_grouping(unicodedata.normalize("NFKC", answer).lower())
+    for alternative in _fact_alternatives(fact):
+        alternative = _strip_numeric_grouping(unicodedata.normalize("NFKC", alternative).lower())
+        normalized_fact = _normalize_text(alternative)
+        if not normalized_fact:
+            continue
+        for clause in _CLAUSE_BOUNDARY.split(answer):
+            if _ASCII_TOKEN.fullmatch(normalized_fact):
+                # 保留英文单词间空格，不能把 "upstream timeout" 拼成一个标识符。
+                text = clause
+                words = alternative.split()
+                needle = r"\s+".join(re.escape(word) for word in words)
+                pattern = rf"(?<![a-z0-9_\-]){needle}(?![a-z0-9_\-])"
+            else:
+                text = _normalize_text(clause)
+                pattern = re.escape(normalized_fact)
+            for match in re.finditer(pattern, text):
+                prefix = text[: match.start()]
+                if not _CHINESE_NEGATION.search(prefix) and not _ENGLISH_NEGATION.search(prefix):
+                    return True
+    return False
+
+
+def _missing_facts(expected_facts: list[str], answer: str) -> list[str]:
+    return [fact for fact in expected_facts if not _fact_covered(fact, answer)]
 
 
 def _case_value(case: Any, name: str, default: Any = None) -> Any:
@@ -303,8 +326,7 @@ def compute_case_metrics(
             "用例未定义关键事实",
         )
     else:
-        normalized_answer = _normalize_text(evidence.answer)
-        missing = _missing_facts(expected_facts, normalized_answer)
+        missing = _missing_facts(expected_facts, evidence.answer)
         covered = len(expected_facts) - len(missing)
         # 评审模型能识别同义改写；只要它给出了可信的 fact_coverage，就优先采用，
         # 避免「意思对了但没出现原词」被判 0 分。
@@ -574,14 +596,19 @@ def compute_case_metrics(
     knowledge_hits = evidence.knowledge_hits
     expected_docs = {str(d) for d in (_case_value(case, "expected_document_ids") or [])}
     expected_sources = {str(s) for s in (_case_value(case, "expected_sources") or [])}
-    expected_identifiers = expected_docs | expected_sources
+    # 文档 ID 与来源是不同命名空间，同一片段可以同时满足两种期望。
+    expected_identifiers = {f"document:{doc}" for doc in expected_docs} | {
+        f"source:{source}" for source in expected_sources
+    }
     if expected_identifiers:
         matched_ids: set[str] = set()
         for hit in knowledge_hits:
             doc_id = str(hit.get("document_id") or "")
             source = str(hit.get("source") or "")
-            if doc_id in expected_docs or source in expected_sources:
-                matched_ids.add(doc_id if doc_id in expected_docs else source)
+            if doc_id in expected_docs:
+                matched_ids.add(f"document:{doc_id}")
+            if source in expected_sources:
+                matched_ids.add(f"source:{source}")
         metrics["rag_recall"] = _metric(
             "rag_recall",
             EvaluationDimension.RAG.value,

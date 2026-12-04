@@ -19,6 +19,8 @@ class SpanQueryInput(BaseModel):
     trace_id: str | None = Field(default=None, description="按轨迹查询其所有 span")
     span_id: str | None = Field(default=None, description="查询单条 span")
     limit: int = Field(default=100, ge=1, le=500, description="返回条数上限")
+    offset: int = Field(default=0, ge=0, description="分页起点；使用返回的 next_offset 继续查询")
+    status: str | None = Field(default=None, description="按状态筛选，如 error / success / running")
 
 
 def _span_to_dict(span: Span) -> dict:
@@ -39,12 +41,14 @@ def _span_to_dict(span: Span) -> dict:
 
 
 def build_span_query_tool(session_factory: async_sessionmaker[AsyncSession]) -> StructuredTool:
-    """构建 SpanQueryTool：查询单条 span 或某轨迹下的全部 span。"""
+    """构建 SpanQueryTool：查询单条 span，或按状态分页查询轨迹中的 span。"""
 
     async def _query(
         trace_id: str | None = None,
         span_id: str | None = None,
         limit: int = 100,
+        offset: int = 0,
+        status: str | None = None,
     ) -> str:
         async with session_factory() as session:
             repo = SpanRepository(session)
@@ -56,9 +60,21 @@ def build_span_query_tool(session_factory: async_sessionmaker[AsyncSession]) -> 
                 return json.dumps({"span": _span_to_dict(span)}, ensure_ascii=False)
 
             if trace_id:
-                spans = await repo.list_by_trace(trace_id)
+                total = await repo.count_by_trace(trace_id, status=status)
+                spans = await repo.list_by_trace(
+                    trace_id, status=status, limit=limit, offset=offset
+                )
+                has_more = offset + len(spans) < total
                 return json.dumps(
-                    {"spans": [_span_to_dict(s) for s in spans[:limit]]},
+                    {
+                        "spans": [_span_to_dict(s) for s in spans],
+                        "total_count": total,
+                        "offset": offset,
+                        "limit": limit,
+                        "has_more": has_more,
+                        "truncated": offset > 0 or has_more,
+                        "next_offset": offset + len(spans) if has_more else None,
+                    },
                     ensure_ascii=False,
                 )
 
@@ -68,7 +84,9 @@ def build_span_query_tool(session_factory: async_sessionmaker[AsyncSession]) -> 
         name="span_query",
         description=(
             "查询执行单元（span）。提供 span_id 返回单条 span 详情；"
-            "提供 trace_id 返回该轨迹下的全部 span（含类型、状态、耗时、输入输出、错误）。"
+            "提供 trace_id 分页返回 span（含类型、状态、耗时、输入输出、错误）。"
+            "分析故障时可用 status=error；has_more=true 时按 next_offset 继续查询。"
+            "truncated=true 表示本页不包含全部匹配记录，不得据此断言整条轨迹无错误。"
         ),
         args_schema=SpanQueryInput,
         coroutine=_query,

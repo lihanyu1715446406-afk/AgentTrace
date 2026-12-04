@@ -1,5 +1,6 @@
+import { SoftTag as Tag } from "../components/SoftTag";
 import { useMemo, useState } from "react";
-import { Button, Card, Input, Select, Space, Table, Tag, Tooltip } from "antd";
+import { Button, Input, Select, Space, Table, Tooltip } from "antd";
 import { CopyOutlined, ReloadOutlined, SearchOutlined } from "@ant-design/icons";
 import { useAsync } from "../hooks/useAsync";
 import { apiGet } from "../api/client";
@@ -15,7 +16,7 @@ import type { KnowledgeDocumentRead } from "../types";
 
 export default function Knowledge() {
   const { message } = useToast();
-  const { data, loading, error, reload } = useAsync<KnowledgeDocumentRead[]>(() =>
+  const { data, loading, refreshing, error, reload } = useAsync<KnowledgeDocumentRead[]>(() =>
     apiGet<KnowledgeDocumentRead[]>("/knowledge")
   );
   const [search, setSearch] = useState("");
@@ -56,7 +57,7 @@ export default function Knowledge() {
   };
 
   if (loading && !data) return <LoadingSkeleton preset="table" rows={6} />;
-  if (error) return <PageError message={error} onRetry={reload} />;
+  if (error && !data) return <PageError message={error} onRetry={reload} />;
 
   const columns = [
     {
@@ -102,11 +103,12 @@ export default function Knowledge() {
 
   return (
     <div>
+      {error && data && <PageError message={error} onRetry={reload} />}
       <PageHeader
         title="知识库"
         description="RAG 检索使用的只读文档列表；搜索与类型筛选均在前端完成。"
         extra={
-          <Button icon={<ReloadOutlined />} loading={loading} onClick={reload}>
+          <Button icon={<ReloadOutlined />} loading={loading || refreshing} onClick={reload}>
             刷新
           </Button>
         }
@@ -118,7 +120,7 @@ export default function Knowledge() {
         </div>
       </PageHeader>
 
-      <Card>
+      <div className="page-canvas">
         <div className="explorer-toolbar">
           <Input
             allowClear
@@ -161,7 +163,7 @@ export default function Knowledge() {
             ),
           }}
         />
-      </Card>
+      </div>
     </div>
   );
 }

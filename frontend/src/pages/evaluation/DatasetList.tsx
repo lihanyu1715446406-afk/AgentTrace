@@ -2,7 +2,6 @@ import { useState } from "react";
 import {
   Alert,
   Button,
-  Card,
   Form,
   Input,
   Modal,
@@ -36,7 +35,7 @@ import type { DatasetSummary } from "../../types/evaluation";
 
 export default function EvaluationDatasetList() {
   const navigate = useNavigate();
-  const { data, loading, error, reload } = useAsync(listDatasets);
+  const { data, loading, refreshing, error, reload } = useAsync(listDatasets);
   const [createOpen, setCreateOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -164,16 +163,17 @@ export default function EvaluationDatasetList() {
   ];
 
   if (loading && !data) return <LoadingSkeleton preset="table" rows={6} />;
-  if (error) return <PageError message={error} onRetry={reload} />;
+  if (error && !data) return <PageError message={error} onRetry={reload} />;
 
   return (
     <div>
+      {error && data && <PageError message={error} onRetry={reload} />}
       <PageHeader
         title="评测数据集"
         description="数据集决定评测覆盖面：每条用例可定义期望任务类型、工具、事实、计划与场景类型；导入标准评测集只创建用例，所有结果都必须由真实执行产生。"
         extra={
           <>
-            <Button icon={<ReloadOutlined />} loading={loading} onClick={reload}>
+            <Button icon={<ReloadOutlined />} loading={loading || refreshing} onClick={reload}>
               刷新
             </Button>
             <Button onClick={seed}>导入标准评测集</Button>
@@ -183,7 +183,7 @@ export default function EvaluationDatasetList() {
           </>
         }
       />
-      <Card>
+      <div className="page-canvas">
       {actionError && (
         <Alert
           type="error"
@@ -250,7 +250,7 @@ export default function EvaluationDatasetList() {
           </Form.Item>
         </Form>
       </Modal>
-      </Card>
+      </div>
     </div>
   );
 }

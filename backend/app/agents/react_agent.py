@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any, cast
 
 from langchain.agents import create_agent
@@ -9,6 +10,8 @@ from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
 from langchain_core.tools import BaseTool
 
+from ..core.config import get_settings
+from ..core.execution import execution_scope
 from ..schemas import AgentResult, ToolCallRecord
 
 _SYSTEM_PROMPT = """你是 AgentTrace 的 AI Agent 诊断助手。你的任务是依据真实工具数据回答问题。
@@ -53,12 +56,15 @@ class DiagnoseAgent:
 
     def run(self, query: str) -> AgentResult:
         """同步执行一次诊断。"""
-        state = self._agent.invoke(cast(Any, {"messages": [("user", query)]}))
-        return self._build_result(query, state["messages"])
+        return asyncio.run(self.arun(query))
 
     async def arun(self, query: str) -> AgentResult:
         """异步执行一次诊断。"""
-        state = await self._agent.ainvoke(cast(Any, {"messages": [("user", query)]}))
+        async with execution_scope():
+            state = await self._agent.ainvoke(
+                cast(Any, {"messages": [("user", query)]}),
+                config={"recursion_limit": get_settings().max_model_calls * 2 + 2},
+            )
         return self._build_result(query, state["messages"])
 
     @staticmethod

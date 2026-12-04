@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from ..models import Span
 from .base import BaseRepository
@@ -15,8 +15,25 @@ class SpanRepository(BaseRepository):
         result = await self.session.execute(select(Span).where(Span.span_id == span_id))
         return result.scalar_one_or_none()
 
-    async def list_by_trace(self, trace_id: str) -> list[Span]:
-        result = await self.session.execute(
-            select(Span).where(Span.trace_id == trace_id).order_by(Span.started_at.asc())
-        )
+    async def list_by_trace(
+        self,
+        trace_id: str,
+        *,
+        status: str | None = None,
+        limit: int | None = None,
+        offset: int = 0,
+    ) -> list[Span]:
+        query = select(Span).where(Span.trace_id == trace_id)
+        if status is not None:
+            query = query.where(Span.status == status)
+        query = query.order_by(Span.started_at.asc(), Span.span_id.asc()).offset(offset)
+        if limit is not None:
+            query = query.limit(limit)
+        result = await self.session.execute(query)
         return list(result.scalars().all())
+
+    async def count_by_trace(self, trace_id: str, *, status: str | None = None) -> int:
+        query = select(func.count()).select_from(Span).where(Span.trace_id == trace_id)
+        if status is not None:
+            query = query.where(Span.status == status)
+        return int(await self.session.scalar(query) or 0)

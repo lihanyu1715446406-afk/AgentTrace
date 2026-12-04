@@ -470,6 +470,9 @@ class EvaluationReport(BaseModel):
     agent_kind: str
     agent_version: str
     agent_model: str
+    dataset_fingerprint: str | None = None
+    scoring_fingerprint: str | None = None
+    scoring_version: str | None = None
     overall_score: float | None = None
     pass_threshold: float = 60.0
     passed: bool | None = None

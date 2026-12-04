@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.tools import BaseTool
 from langgraph.graph import END, START, StateGraph
 
+from ...core.config import get_settings
+from ...core.execution import BudgetExceeded, execution_scope
 from ...schemas.planning import (
     ExecutionPlan,
     Intent,
@@ -48,7 +51,7 @@ class PlanningAgent:
         self._llm = llm
         self._tools_by_name = {t.name: t for t in tools}
         self._intent_analyzer = IntentAnalyzer(llm)
-        self._task_planner = TaskPlanner(llm)
+        self._task_planner = TaskPlanner(llm, tools)
         self._max_replan = max_replan
         self._graph = self._build_graph()
 
@@ -107,11 +110,21 @@ class PlanningAgent:
                 ok=False,
                 output="",
                 error=f"未知工具：{step.tool_name}",
+                tool_args=step.tool_args,
+                plan_round=state.get("replan_count", 0),
             )
             return {"step_results": [result], "current_step": idx + 1}
 
         try:
-            output_str = str(await tool.ainvoke(step.tool_args))
+            args = resolve_args(
+                step.tool_args,
+                [
+                    r
+                    for r in state.get("step_results", [])
+                    if r.plan_round == state.get("replan_count", 0)
+                ],
+            )
+            output_str = str(await tool.ainvoke(args))
             data = json.loads(output_str)
             has_error = isinstance(data, dict) and "error" in data
             result = StepResult(
@@ -120,7 +133,11 @@ class PlanningAgent:
                 ok=not has_error,
                 output=output_str,
                 error=data.get("error") if has_error else None,
+                tool_args=args,
+                plan_round=state.get("replan_count", 0),
             )
+        except BudgetExceeded:
+            raise
         except Exception as exc:  # 工具异常不中断图，而是进入有限重规划
             result = StepResult(
                 step_id=step.step_id,
@@ -128,12 +145,24 @@ class PlanningAgent:
                 ok=False,
                 output="",
                 error=str(exc),
+                tool_args=step.tool_args,
+                plan_round=state.get("replan_count", 0),
             )
         return {"step_results": [result], "current_step": idx + 1}
 
     async def _replan(self, state: AgentState) -> dict:
         last = state["step_results"][-1]
-        context = f"上一步「{last.tool_name}」执行失败：{last.error or '未找到数据'}。请调整计划。"
+        context = json.dumps(
+            {
+                "failed_step": last.model_dump(),
+                "completed_and_failed_results": [r.model_dump() for r in state["step_results"]],
+                "remaining_steps": [
+                    s.model_dump()
+                    for s in state["execution_plan"].steps[state.get("current_step", 0) :]
+                ],
+            },
+            ensure_ascii=False,
+        )
         plan = await self._task_planner.plan(state["user_query"], state["intent"], context=context)
         return {
             "execution_plan": plan,
@@ -171,6 +200,7 @@ class PlanningAgent:
         if last is not None and not last.ok:
             if state.get("replan_count", 0) < self._max_replan:
                 return "replan"
+            return "finalize"
         if state.get("current_step", 0) < len(state["execution_plan"].steps):
             return "execute"
         return "finalize"
@@ -180,12 +210,18 @@ class PlanningAgent:
 
     # ---- 对外接口 ----
     async def arun(self, query: str) -> PlanResult:
-        state = await self._graph.ainvoke({"user_query": query})
+        async with execution_scope():
+            state = await self._graph.ainvoke(
+                {"user_query": query},
+                config={
+                    "recursion_limit": (get_settings().max_plan_steps + 3) * (self._max_replan + 1)
+                    + 5
+                },
+            )
         return self._build_result(query, state)
 
     def run(self, query: str) -> PlanResult:
-        state = self._graph.invoke({"user_query": query})
-        return self._build_result(query, state)
+        return asyncio.run(self.arun(query))
 
     @staticmethod
     def _build_result(query: str, state: AgentState) -> PlanResult:
@@ -197,3 +233,24 @@ class PlanningAgent:
             final_report=state.get("final_report", ""),
             replan_count=int(state.get("replan_count", 0)),
         )
+
+
+def resolve_args(value, results: list[StepResult]):
+    """只解析先前成功步骤的 JSON 路径，禁止 eval 与任意属性访问。"""
+    if isinstance(value, dict):
+        if set(value) == {"$ref"}:
+            parts = str(value["$ref"]).split(".")
+            result = next((r for r in results if str(r.step_id) == parts[0] and r.ok), None)
+            if result is None:
+                raise ValueError("引用的步骤尚未成功完成")
+            data = json.loads(result.output)
+            try:
+                for part in parts[1:]:
+                    data = data[int(part)] if isinstance(data, list) else data[part]
+            except (KeyError, IndexError, TypeError, ValueError) as exc:
+                raise ValueError(f"无效结果引用：{value['$ref']}") from exc
+            return data
+        return {key: resolve_args(item, results) for key, item in value.items()}
+    if isinstance(value, list):
+        return [resolve_args(item, results) for item in value]
+    return value

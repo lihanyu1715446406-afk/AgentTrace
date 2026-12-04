@@ -6,13 +6,16 @@ LLM / 工具 / DB 会话注入隔离库或假模型，避免依赖真实 DeepSee
 
 from __future__ import annotations
 
+import hashlib
+import uuid
+
 from httpx import ASGITransport, AsyncClient
 from langchain_core.messages import AIMessage
 
 from backend.app.api import dependencies
 from backend.app.core.database import get_db
 from backend.app.main import app
-from backend.app.models import KnowledgeDocument
+from backend.app.models import KnowledgeDocument, Project
 from backend.app.schemas.multi_agent import AnalysisDraft, AnalyzerRole, SupervisorDecision
 from backend.app.schemas.planning import Intent, TaskType
 from backend.app.tools import ToolRegistry
@@ -151,12 +154,22 @@ async def test_diagnose_endpoint(seeded, session_factory):
         "诊断报告。",
     )
     app.dependency_overrides[dependencies.get_llm_dependency] = lambda: fake
+    async with session_factory() as session:
+        project = await session.get(Project, uuid.UUID(seeded["project_id"]))
+        project.api_key_hash = hashlib.sha256(b"diagnosis-test-key").hexdigest()
+        await session.commit()
+    app.dependency_overrides[get_db] = _override_get_db(session_factory)
+    app.dependency_overrides[dependencies.get_diagnosis_session_factory] = lambda: session_factory
     app.dependency_overrides[dependencies.get_tools_dependency] = lambda: ToolRegistry(
         session_factory
     ).build_all()
     try:
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-            resp = await client.post("/diagnose", json={"query": "分析这条 trace"})
+            resp = await client.post(
+                f"/diagnose?project_id={seeded['project_id']}",
+                headers={"X-API-Key": "diagnosis-test-key"},
+                json={"query": "分析这条 trace", "reflect": False, "use_retrieval": False},
+            )
         assert resp.status_code == 200
         data = resp.json()
         assert data["task_type"] == "trace_analysis"

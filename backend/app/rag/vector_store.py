@@ -38,6 +38,10 @@ class QdrantVectorStore:
     def collection(self) -> str:
         return self._collection
 
+    @property
+    def dimension(self) -> int:
+        return self._dim
+
     async def ensure_collection(self) -> None:
         """确保目标集合存在；不存在则按 COSINE 距离创建。"""
         if not await self._client.collection_exists(self._collection):
@@ -53,6 +57,7 @@ class QdrantVectorStore:
             points=[
                 PointStruct(id=p["id"], vector=p["vector"], payload=p["payload"]) for p in points
             ],
+            wait=True,
         )
 
     async def search(
@@ -78,15 +83,26 @@ class QdrantVectorStore:
             for point in response.points
         ]
 
-    async def delete_by_document(self, document_id: str) -> None:
+    async def close(self) -> None:
+        await self._client.close()
+
+    async def delete_by_document(
+        self, document_id: str, *, keep_version: str | None = None
+    ) -> None:
         """删除某文档的全部 chunk（用于幂等重入库）。"""
         await self._client.delete(
             collection_name=self._collection,
             points_selector=FilterSelector(
                 filter=Filter(
-                    must=[FieldCondition(key="document_id", match=MatchValue(value=document_id))]
+                    must=[FieldCondition(key="document_id", match=MatchValue(value=document_id))],
+                    must_not=[
+                        FieldCondition(key="index_version", match=MatchValue(value=keep_version))
+                    ]
+                    if keep_version
+                    else None,
                 )
             ),
+            wait=True,
         )
 
     @staticmethod

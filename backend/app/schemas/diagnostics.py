@@ -77,4 +77,8 @@ class AgentResult(BaseModel):
 class DiagnoseRequest(BaseModel):
     """AI 诊断接口（M8 REST API）的请求体。"""
 
-    query: str = Field(min_length=1, description="自然语言诊断提问")
+    query: str = Field(min_length=1, max_length=8000, description="自然语言诊断提问")
+    use_retrieval: bool = True
+    reflect: bool = True
+    save_verified_memory: bool = False
+    max_reanalyses: int = Field(default=1, ge=0, le=3)

@@ -142,7 +142,7 @@ class LLMCaseExecutor:
         return self.recommend_collector.usage_summary()
 
     async def close(self) -> None:
-        return None
+        await self.runtime.close()
 
 
 class EvaluationRunner:

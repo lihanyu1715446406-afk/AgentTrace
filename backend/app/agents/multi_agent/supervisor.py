@@ -40,6 +40,8 @@ class Supervisor:
     async def __call__(self, state: dict) -> dict:
         query = state["user_query"]
         intent = await self._intent_analyzer.analyze(query)
+        if not intent.project_id and state.get("context", {}).get("project_id"):
+            intent = intent.model_copy(update={"project_id": state["context"]["project_id"]})
         decision = await self._decide(query, intent)
         task_type = intent.task_type.value
         if intent.task_type == TaskType.GENERAL and decision.assigned_roles:
@@ -47,7 +49,7 @@ class Supervisor:
         return {
             "intent": intent,
             "task_type": task_type,
-            "assigned_roles": [r.value for r in decision.assigned_roles],
+            "assigned_roles": list(dict.fromkeys(r.value for r in decision.assigned_roles)),
         }
 
     async def _decide(self, query: str, intent: Intent) -> SupervisorDecision:

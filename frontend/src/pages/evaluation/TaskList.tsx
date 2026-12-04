@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import {
   Alert,
   Button,
-  Card,
   Input,
   Popconfirm,
   Progress,
@@ -18,6 +17,7 @@ import {
 } from "@ant-design/icons";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useAsync } from "../../hooks/useAsync";
+import { useUrlState } from "../../hooks/useUrlState";
 import {
   cancelEvaluationTask,
   deleteEvaluationTask,
@@ -56,10 +56,12 @@ const STATUS_OPTIONS = [
 export default function EvaluationTaskList() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const [status, setStatus] = useState("");
-  const [datasetFilter, setDatasetFilter] = useState<string | undefined>();
-  const [agentFilter, setAgentFilter] = useState<string | undefined>();
-  const [keyword, setKeyword] = useState("");
+  const { update } = useUrlState();
+  const requestedStatus = searchParams.get("status") ?? "";
+  const status = STATUS_OPTIONS.some((item) => item.value === requestedStatus) ? requestedStatus : "";
+  const datasetFilter = searchParams.get("dataset_id") || undefined;
+  const agentFilter = searchParams.get("agent_kind") || undefined;
+  const keyword = searchParams.get("q") ?? "";
   const [createOpen, setCreateOpen] = useState(searchParams.get("create") === "1");
   const [actionError, setActionError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -67,6 +69,7 @@ export default function EvaluationTaskList() {
   const {
     data: tasks,
     loading,
+    refreshing,
     error,
     reload,
   } = useAsync(
@@ -311,16 +314,17 @@ export default function EvaluationTaskList() {
   ];
 
   if (loading && !tasks) return <LoadingSkeleton preset="table" rows={7} />;
-  if (error) return <PageError message={error} onRetry={reload} />;
+  if (error && !tasks) return <PageError message={error} onRetry={reload} />;
 
   return (
     <div>
+      {error && tasks && <PageError message={error} onRetry={reload} />}
       <PageHeader
         title="评测任务"
         description="运行中的任务每 3 秒自动刷新进度；所有操作都会真实调用后端接口。"
         extra={
           <>
-            <Button icon={<ReloadOutlined />} loading={loading} onClick={reload}>
+            <Button icon={<ReloadOutlined />} loading={loading || refreshing} onClick={reload}>
               刷新
             </Button>
             <Button
@@ -333,7 +337,7 @@ export default function EvaluationTaskList() {
           </>
         }
       />
-      <Card>
+      <div className="page-canvas">
       {actionError && (
         <Alert
           type="error"
@@ -359,12 +363,13 @@ export default function EvaluationTaskList() {
           placeholder="按任务名或 ID 搜索"
           style={{ width: 240 }}
           value={keyword}
-          onChange={(e) => setKeyword(e.target.value)}
+          onChange={(e) => update({ q: e.target.value || undefined })}
         />
         <Select
           style={{ width: 140 }}
           value={status}
-          onChange={setStatus}
+          onChange={(value) => update({ status: value || undefined })}
+          aria-label="任务状态筛选"
           options={STATUS_OPTIONS}
         />
         <Select
@@ -372,7 +377,8 @@ export default function EvaluationTaskList() {
           allowClear
           placeholder="全部数据集"
           value={datasetFilter}
-          onChange={setDatasetFilter}
+          onChange={(value) => update({ dataset_id: value })}
+          aria-label="任务数据集筛选"
           options={datasets.map((dataset) => ({
             value: dataset.dataset_id,
             label: dataset.name,
@@ -383,7 +389,8 @@ export default function EvaluationTaskList() {
           allowClear
           placeholder="全部 Agent"
           value={agentFilter}
-          onChange={setAgentFilter}
+          onChange={(value) => update({ agent_kind: value })}
+          aria-label="任务 Agent 筛选"
           options={(agents.length
             ? agents
             : Object.entries(AGENT_LABELS).map(([kind, label]) => ({
@@ -418,7 +425,7 @@ export default function EvaluationTaskList() {
         datasets={datasets}
         agents={agents}
       />
-      </Card>
+      </div>
     </div>
   );
 }

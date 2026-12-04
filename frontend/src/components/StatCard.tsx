@@ -6,6 +6,7 @@ export type StatTone = "default" | "brand" | "good" | "warning" | "critical";
 export interface StatCardProps {
   title: ReactNode;
   value: ReactNode;
+  prefix?: ReactNode;
   /** 数值后的单位或说明，如「条」「%」 */
   suffix?: ReactNode;
   /** 数值下方的辅助说明（失败数 / 总量等） */
@@ -19,6 +20,7 @@ export interface StatCardProps {
 export function StatCard({
   title,
   value,
+  prefix,
   suffix,
   hint,
   icon,
@@ -39,8 +41,9 @@ export function StatCard({
         <Skeleton.Input active size="small" className="stat-card__skeleton" />
       ) : (
         <div className="stat-card__value tnum">
+          {prefix != null && <span className="stat-card__prefix">{prefix}</span>}
           {value}
-          {suffix && <span className="stat-card__suffix">{suffix}</span>}
+          {suffix != null && <span className="stat-card__suffix">{suffix}</span>}
         </div>
       )}
       {hint && <div className="stat-card__hint tnum">{hint}</div>}

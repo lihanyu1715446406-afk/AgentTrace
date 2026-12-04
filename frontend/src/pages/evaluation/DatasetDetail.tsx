@@ -1,8 +1,9 @@
+import { SoftTag as Tag } from "../../components/SoftTag";
+import { PageHeader } from "../../components/PageHeader";
 import { useState } from "react";
 import {
   Alert,
   Button,
-  Card,
   Col,
   Input,
   Modal,
@@ -11,7 +12,6 @@ import {
   Select,
   Space,
   Table,
-  Tag,
 } from "antd";
 import {
   ArrowLeftOutlined,
@@ -59,7 +59,7 @@ const JSON_EXAMPLE = `[
 export default function EvaluationDatasetDetail() {
   const { datasetId = "" } = useParams();
   const navigate = useNavigate();
-  const { data, loading, error, reload } = useAsync(
+  const { data, loading, refreshing, error, reload } = useAsync(
     () => getDataset(datasetId),
     [datasetId]
   );
@@ -75,7 +75,7 @@ export default function EvaluationDatasetDetail() {
   const [importResult, setImportResult] = useState<DatasetImportResult | null>(null);
 
   if (loading && !data) return <LoadingSkeleton preset="detail" rows={8} />;
-  if (error) return <PageError message={error} onRetry={reload} />;
+  if (error && !data) return <PageError message={error} onRetry={reload} />;
   if (!data) return null;
 
   const filteredCases = data.cases.filter((item) => {
@@ -216,8 +216,9 @@ export default function EvaluationDatasetDetail() {
   ];
 
   return (
-    <div>
-      <Card
+    <div className="page-canvas">
+      {error && data && <PageError message={error} onRetry={reload} />}
+      <PageHeader
         title={
           <Space wrap>
             <Button
@@ -236,7 +237,7 @@ export default function EvaluationDatasetDetail() {
           <Space wrap>
             <Button
               icon={<ReloadOutlined />}
-              loading={loading}
+              loading={loading || refreshing}
               onClick={reload}
             >
               刷新
@@ -275,7 +276,7 @@ export default function EvaluationDatasetDetail() {
             </Popconfirm>
           </Space>
         }
-      >
+      />
         <p className="muted-inline" style={{ marginTop: 0 }}>
           {data.dataset.description || "暂无说明"}
         </p>
@@ -328,7 +329,7 @@ export default function EvaluationDatasetDetail() {
             ),
           }}
         />
-      </Card>
+
 
       <CaseEditorModal
         open={caseOpen}

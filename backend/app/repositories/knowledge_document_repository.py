@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from sqlalchemy import select
+from collections.abc import AsyncIterator
+
+from sqlalchemy import or_, select
 
 from ..models import KnowledgeDocument
 from .base import BaseRepository
@@ -30,3 +32,25 @@ class KnowledgeDocumentRepository(BaseRepository):
             .offset(offset)
         )
         return list(result.scalars().all())
+
+    async def candidates(
+        self, tokens: set[str], *, document_type: str | None = None, source: str | None = None
+    ) -> AsyncIterator[KnowledgeDocument]:
+        if not tokens:
+            return
+        stmt = select(KnowledgeDocument).where(
+            or_(
+                *[
+                    KnowledgeDocument.content.icontains(token, autoescape=True)
+                    | KnowledgeDocument.title.icontains(token, autoescape=True)
+                    for token in sorted(tokens)[:64]
+                ]
+            )
+        )
+        if document_type:
+            stmt = stmt.where(KnowledgeDocument.document_type == document_type)
+        if source:
+            stmt = stmt.where(KnowledgeDocument.source == source)
+        stream = await self.session.stream_scalars(stmt.execution_options(yield_per=50))
+        async for document in stream:
+            yield document

@@ -10,6 +10,7 @@ from pydantic import SecretStr
 
 from .config import get_settings
 from .exceptions import LLMError
+from .execution import budget_callback
 from .http import build_http_clients
 
 
@@ -31,7 +32,10 @@ def _build_chat_openai(
         temperature=temperature,
         http_client=http_client,
         http_async_client=http_async_client,
-        callbacks=list(callbacks) if callbacks else None,
+        callbacks=[budget_callback, *(callbacks or [])],
+        timeout=get_settings().model_timeout_seconds,
+        max_retries=get_settings().model_max_retries,
+        max_completion_tokens=get_settings().model_max_output_tokens,
     )
 
 

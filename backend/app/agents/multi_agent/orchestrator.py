@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
+
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.tools import BaseTool
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Send
 
+from ...core.execution import execution_scope
 from ...schemas.multi_agent import SupervisorResult
 from ..planning.intent_analyzer import IntentAnalyzer
 from .analyzers import CostAnalyzer, ErrorAnalyzer, TraceAnalyzer
@@ -61,16 +64,20 @@ class MultiAgentOrchestrator:
         roles = state.get("assigned_roles", [])
         if not roles:
             return "report"
-        payload = {"user_query": state["user_query"], "intent": state["intent"]}
+        payload = {
+            "user_query": state["user_query"],
+            "intent": state["intent"],
+            "context": state.get("context", {}),
+        }
         return [Send(f"{role}_analyzer", payload) for role in roles]
 
-    async def arun(self, query: str) -> SupervisorResult:
-        state = await self._graph.ainvoke({"user_query": query})
+    async def arun(self, query: str, *, context: dict | None = None) -> SupervisorResult:
+        async with execution_scope():
+            state = await self._graph.ainvoke({"user_query": query, "context": context or {}})
         return self._build_result(query, state)
 
     def run(self, query: str) -> SupervisorResult:
-        state = self._graph.invoke({"user_query": query})
-        return self._build_result(query, state)
+        return asyncio.run(self.arun(query))
 
     @staticmethod
     def _build_result(query: str, state: MultiAgentState) -> SupervisorResult:

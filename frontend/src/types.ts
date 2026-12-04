@@ -109,6 +109,9 @@ export interface AnalysisResult {
 }
 
 export interface SupervisorResult {
+  warnings?: string[];
+  reflection?: { verified: boolean; [key: string]: unknown } | null;
+  usage?: { model_calls: number; tokens: number };
   query: string;
   task_type: string | null;
   assigned_roles: string[];

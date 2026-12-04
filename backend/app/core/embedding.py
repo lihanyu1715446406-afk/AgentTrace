@@ -28,4 +28,6 @@ def get_embedding() -> OpenAIEmbeddings:
         base_url=settings.siliconflow_base_url,
         http_client=http_client,
         http_async_client=http_async_client,
+        timeout=get_settings().model_timeout_seconds,
+        max_retries=get_settings().model_max_retries,
     )

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import time
+import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
@@ -17,11 +18,14 @@ from langchain_core.tools import BaseTool
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from ..agents import DiagnoseAgent, MultiAgentOrchestrator, PlanningAgent
+from ..agents.workflow_agent import WorkflowDiagnoser
 from ..core.embedding import get_embedding
+from ..core.execution import execution_scope
 from ..core.llm import get_llm
 from ..memory.manager import MemoryManager
 from ..rag.retriever import KnowledgeRetriever
 from ..rag.vector_store import QdrantVectorStore
+from ..schemas.diagnostics import DiagnoseRequest
 from ..schemas.evaluation_center import (
     AgentKind,
     EvaluationTaskRead,
@@ -29,9 +33,11 @@ from ..schemas.evaluation_center import (
     TokenUsageEvidence,
     ToolCallEvidence,
 )
+from ..services.diagnosis_service import DiagnosisService
 from ..tools import ToolRegistry
 from ..tools.knowledge_tools import build_knowledge_search_tool
 from ..tools.memory_tools import build_memory_search_tool
+from ..tools.runtime import prepare_tools
 from .instrumentation import UsageCollector, instrument_tool
 
 
@@ -44,6 +50,29 @@ class TaskRuntime:
     tools: list[BaseTool]
     collector: UsageCollector
     warnings: list[str] = field(default_factory=list)
+    resources: list[Any] = field(default_factory=list)
+
+    async def close(self) -> None:
+        for resource in self.resources:
+            await resource.close()
+
+
+class _PipelineAdapter:
+    def __init__(self, service: DiagnosisService, project_id, config) -> None:
+        self._service = service
+        self._project_id = project_id
+        self._config = config
+
+    async def arun(self, query: str):
+        return await self._service.diagnose(
+            DiagnoseRequest(
+                query=query,
+                reflect=bool(self._config.get("reflect", True)),
+                use_retrieval=bool(self._config.get("use_retrieval", True)),
+                max_reanalyses=int(self._config.get("max_reanalyses", 1)),
+            ),
+            self._project_id,
+        )
 
 
 def build_agent(
@@ -54,6 +83,8 @@ def build_agent(
 ) -> Any:
     """按任务配置构建真实 Agent。"""
     cfg = config or {}
+    if cfg.get("fixed_workflow"):
+        return WorkflowDiagnoser(llm, tools, str(cfg["project_id"]))
     if agent_kind == AgentKind.REACT.value:
         return DiagnoseAgent(llm, tools, system_prompt=cfg.get("system_prompt"))
     if agent_kind == AgentKind.PLANNING.value:
@@ -69,6 +100,7 @@ def _build_optional_tools(
     project_id: str,
     session_factory: async_sessionmaker[AsyncSession],
     warnings: list[str],
+    resources: list[Any] | None = None,
 ) -> list[BaseTool]:
     tools: list[BaseTool] = []
     registry_tools = {t.name: t for t in ToolRegistry(session_factory).build_all()}
@@ -78,9 +110,18 @@ def _build_optional_tools(
 
     if "knowledge_search" in tool_names:
         try:
+            store = None
+            embeddings = None
+            try:
+                embeddings = get_embedding()
+                store = QdrantVectorStore.from_settings()
+                if resources is not None:
+                    resources.append(store)
+            except Exception:
+                warnings.append("向量检索未配置，将使用 PG 关键词检索")
             retriever = KnowledgeRetriever(
-                get_embedding(),
-                QdrantVectorStore.from_settings(),
+                embeddings,
+                store,
                 # embedding 不可用时回落到 PostgreSQL 真实文档的关键词检索
                 session_factory=session_factory,
             )
@@ -107,22 +148,48 @@ def build_task_runtime(
 ) -> TaskRuntime:
     """为一个任务构建 Agent 运行时；工具只构建一次，收集器按用例 reset。"""
     warnings: list[str] = []
+    resources: list[Any] = []
     llm = get_llm(model=task.agent_model, callbacks=[collector])
     tools = _build_optional_tools(
         list(task.tool_names),
         project_id=str(task.project_id),
         session_factory=session_factory,
         warnings=warnings,
+        resources=resources,
     )
+    # 缓存与范围约束在取证包装之外，重复取数不会计为第二次真实 DB 调用。
     instrumented = [instrument_tool(tool, collector) for tool in tools]
-    agent = build_agent(task.agent_kind, llm, instrumented, task.agent_config)
+    config = {**task.agent_config, "project_id": str(task.project_id)}
+    agent: Any
+    if config.get("pipeline"):
+        agent = _PipelineAdapter(
+            DiagnosisService(llm, instrumented, session_factory), task.project_id, config
+        )
+    else:
+        agent = _ScopedAgent(task.agent_kind, llm, instrumented, config, session_factory)
     return TaskRuntime(
         agent=agent,
         llm=llm,
         tools=instrumented,
         collector=collector,
         warnings=warnings,
+        resources=resources,
     )
+
+
+class _ScopedAgent:
+    def __init__(self, kind, llm, tools, config, factory) -> None:
+        self._kind, self._llm, self._tools = kind, llm, tools
+        self._config, self._factory = config, factory
+
+    async def arun(self, query: str):
+        tools = prepare_tools(
+            self._tools,
+            session_factory=self._factory,
+            project_id=uuid.UUID(self._config["project_id"]),
+        )
+        agent = build_agent(self._kind, self._llm, tools, self._config)
+        return await agent.arun(query)
 
 
 def _parse_tool_output(record) -> Any:
@@ -189,6 +256,7 @@ def normalize_evidence(
     plan_steps: list[dict] = []
     executed_steps: list[dict] = []
     replan_count = 0
+    execution_error: str | None = None
     raw = result.model_dump(mode="json") if hasattr(result, "model_dump") else {}
 
     if agent_kind == AgentKind.PLANNING.value:
@@ -217,6 +285,11 @@ def normalize_evidence(
             }
             for item in getattr(result, "analysis_results", [])
         ]
+        failures = [step for step in executed_steps if step["error"]]
+        if failures:
+            execution_error = "部分分析失败：" + "；".join(
+                f"{step['role']}: {step['error']}" for step in failures
+            )
     else:
         answer = str(getattr(result, "answer", "") or "")
         task_type = None
@@ -232,6 +305,7 @@ def normalize_evidence(
         memory_hits=memory_hits,
         usage=usage_evidence.model_dump(),
         duration_ms=duration_ms,
+        error=execution_error,
         raw=raw,
     )
 
@@ -245,7 +319,8 @@ async def run_agent(
     """执行一次 Agent 并返回标准化证据；异常由调用方处理。"""
     started = datetime.now(UTC)
     t0 = time.perf_counter()
-    result = await runtime.agent.arun(query)
+    async with execution_scope():
+        result = await runtime.agent.arun(query)
     duration_ms = int((time.perf_counter() - t0) * 1000)
     evidence = normalize_evidence(
         agent_kind=agent_kind,

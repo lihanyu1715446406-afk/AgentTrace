@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { Button } from "antd";
 import {
   CheckOutlined,
@@ -96,6 +96,13 @@ export function JsonViewer({
   const [copied, setCopied] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const timer = useRef<number | undefined>(undefined);
+  const contentId = useId();
+
+  useEffect(() => {
+    setExpanded(false);
+    setCopied(false);
+    window.clearTimeout(timer.current);
+  }, [text]);
 
   useEffect(() => () => window.clearTimeout(timer.current), []);
 
@@ -125,6 +132,8 @@ export function JsonViewer({
               size="small"
               icon={collapsed ? <DownOutlined /> : <UpOutlined />}
               onClick={() => setExpanded((v) => !v)}
+              aria-expanded={!collapsed}
+              aria-controls={contentId}
             >
               {collapsed ? `展开全部（${lineCount} 行）` : "收起"}
             </Button>
@@ -144,6 +153,9 @@ export function JsonViewer({
       {text ? (
         <div className="json-block__body">
           <pre
+            id={contentId}
+            tabIndex={0}
+            aria-label={label}
             className={`json-block__pre${isJson ? " json-viewer" : ""}${
               collapsed ? " json-block__pre--collapsed" : ""
             }`}

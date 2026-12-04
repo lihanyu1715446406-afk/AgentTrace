@@ -30,7 +30,7 @@ class PlanStep(BaseModel):
 
     step_id: int = Field(description="步骤序号，从 1 开始")
     description: str = Field(description="这一步要做什么")
-    tool_name: str = Field(description="要调用的工具：trace_query / span_query / cost_analysis")
+    tool_name: str = Field(description="要调用的已注册只读工具名")
     tool_args: dict = Field(default_factory=dict, description="工具入参")
 
 
@@ -50,6 +50,8 @@ class StepResult(BaseModel):
     ok: bool
     output: str
     error: str | None = None
+    tool_args: dict = Field(default_factory=dict)
+    plan_round: int = 0
 
 
 class PlanResult(BaseModel):

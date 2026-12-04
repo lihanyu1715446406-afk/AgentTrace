@@ -1,3 +1,5 @@
+import { MetricValue } from "../components/MetricValue";
+import { SoftTag as Tag } from "../components/SoftTag";
 import { useEffect, useState } from "react";
 import {
   Alert,
@@ -7,9 +9,8 @@ import {
   Segmented,
   Space,
   Table,
-  Tag,
 } from "antd";
-import { ArrowLeftOutlined } from "@ant-design/icons";
+import { ArrowLeftOutlined, ArrowUpOutlined, ArrowDownOutlined } from "@ant-design/icons";
 import { useNavigate, useParams } from "react-router-dom";
 import { apiGet } from "../api/client";
 import { useAsync } from "../hooks/useAsync";
@@ -51,7 +52,7 @@ function SpanDetailPanel({ span }: { span: SpanDetail }) {
         />
       )}
 
-      <Descriptions column={1} size="small" bordered>
+      <Descriptions column={1} size="small" className="meta-strip">
         <Descriptions.Item label="Span ID">
           <span className="mono tnum">{span.span_id}</span>
         </Descriptions.Item>
@@ -92,11 +93,13 @@ export default function TraceDetail() {
   const { projectId, apiKey, ready, openSettings } = useProject();
   const [view, setView] = useState<ViewMode>("waterfall");
   const [selectedSpan, setSelectedSpan] = useState<SpanDetail | null>(null);
+  const [visibleSpans, setVisibleSpans] = useState<SpanDetail[]>([]);
 
   // 切换 Trace / 项目时关闭 Span 抽屉，避免展示过期数据。
   useEffect(() => {
     setSelectedSpan(null);
-  }, [traceId, projectId]);
+    setVisibleSpans([]);
+  }, [traceId, projectId, apiKey]);
 
   const { data, loading, error, reload } = useAsync<TraceDetailResponse>(
     () =>
@@ -107,6 +110,24 @@ export default function TraceDetail() {
     [traceId, projectId, apiKey],
     { enabled: ready && Boolean(traceId) }
   );
+
+  const stepSpans = view === "waterfall" ? visibleSpans : data?.spans ?? [];
+  const selectedIndex = stepSpans.findIndex((span) => span.span_id === selectedSpan?.span_id);
+  useEffect(() => {
+    if (!selectedSpan) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+          target?.closest("input, textarea, select, [contenteditable=true], [role=tablist], [role=combobox]")) return;
+      const offset = event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0;
+      if (!offset) return;
+      event.preventDefault();
+      const next = selectedIndex >= 0 ? stepSpans[selectedIndex + offset] : undefined;
+      if (next) setSelectedSpan(next);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [selectedSpan, selectedIndex, stepSpans]);
 
   if (!ready) {
     return (
@@ -126,7 +147,7 @@ export default function TraceDetail() {
 
   if (loading && !data) return <LoadingSkeleton preset="detail" rows={8} />;
 
-  if (error) {
+  if (error && !data) {
     return <PageError message={error} onRetry={reload} />;
   }
 
@@ -223,6 +244,7 @@ export default function TraceDetail() {
 
   return (
     <>
+      {error && <PageError message={error} onRetry={reload} />}
       <Space direction="vertical" size={16} style={{ width: "100%" }}>
         <Card>
           <div className="trace-head">
@@ -241,7 +263,7 @@ export default function TraceDetail() {
             <span className="trace-head__id mono tnum">{trace.trace_id}</span>
           </div>
 
-          <Descriptions column={{ xs: 1, sm: 2, lg: 3 }} size="small" bordered>
+          <Descriptions column={{ xs: 1, sm: 2, lg: 3 }} size="small" className="meta-strip">
             <Descriptions.Item label="开始时间">
               {formatDateTime(trace.started_at)}
             </Descriptions.Item>
@@ -288,7 +310,7 @@ export default function TraceDetail() {
             </div>
             <div className="detail-stat">
               <div className="detail-stat__label">总成本</div>
-              <div className="detail-stat__value">{formatCost(cost.total_cost)}</div>
+              <div className="detail-stat__value"><MetricValue text={formatCost(cost.total_cost)} /></div>
             </div>
           </div>
         </Card>
@@ -311,8 +333,12 @@ export default function TraceDetail() {
             <EmptyState title="这条 Trace 还没有 Span" />
           ) : view === "waterfall" ? (
             <TraceWaterfall
+              key={`${projectId}:${traceId}`}
               spans={spans}
               traceStartedAt={trace.started_at}
+              traceEndedAt={trace.ended_at}
+              traceDurationMs={trace.duration_ms}
+              onVisibleSpansChange={setVisibleSpans}
               onSelect={setSelectedSpan}
               selectedId={selectedSpan?.span_id}
             />
@@ -320,6 +346,8 @@ export default function TraceDetail() {
             <Table<SpanDetail>
               rowKey="span_id"
               columns={spanColumns}
+              onRow={(span) => ({ onClick: () => setSelectedSpan(span) })}
+              className="clickable-table"
               dataSource={spans}
               pagination={false}
               size="small"
@@ -364,8 +392,17 @@ export default function TraceDetail() {
             : undefined
         }
         status={selectedSpan ? <StatusBadge status={selectedSpan.status} /> : undefined}
+        extra={
+          <div className="span-stepper">
+            <span className="muted-inline tnum" aria-live="polite">{selectedIndex + 1} / {stepSpans.length}</span>
+            <Button size="small" icon={<ArrowUpOutlined />} disabled={selectedIndex <= 0}
+              onClick={() => setSelectedSpan(stepSpans[selectedIndex - 1])}>上一个</Button>
+            <Button size="small" icon={<ArrowDownOutlined />} disabled={selectedIndex < 0 || selectedIndex >= stepSpans.length - 1}
+              onClick={() => setSelectedSpan(stepSpans[selectedIndex + 1])}>下一个</Button>
+          </div>
+        }
       >
-        {selectedSpan && <SpanDetailPanel span={selectedSpan} />}
+        {selectedSpan && <SpanDetailPanel key={selectedSpan.span_id} span={selectedSpan} />}
       </DetailDrawer>
     </>
   );

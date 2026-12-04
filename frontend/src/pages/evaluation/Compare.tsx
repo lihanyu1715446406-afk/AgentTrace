@@ -1,5 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Card, Segmented, Select, Space, Table, Tag } from "antd";
+import { SoftTag as Tag } from "../../components/SoftTag";
+import { useEffect, useMemo } from "react";
+import { useUrlState } from "../../hooks/useUrlState";
+import { areaGradient } from "../../utils/echarts";
+import { Alert, Card, Segmented, Select, Space, Table } from "antd";
 import { Chart } from "../../components/Chart";
 import { useAsync } from "../../hooks/useAsync";
 import { formatCost, formatDuration, formatNumber } from "../../utils/format";
@@ -58,28 +61,19 @@ export default function EvaluationCompare() {
   const tasks = tasksState.data ?? [];
   const datasets = datasetsState.data ?? [];
   const agents = agentsState.data ?? [];
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [trendDatasetId, setTrendDatasetId] = useState<string | undefined>();
-  const [trendAgentKind, setTrendAgentKind] = useState<string | undefined>();
-  const [trendMetric, setTrendMetric] = useState<"score" | "latency" | "cost">(
-    "score"
-  );
-  const autoSelected = useRef(false);
-  const trendInitialized = useRef(false);
-
+  const { params, update } = useUrlState();
+  const selectedIds = [...new Set((params.get("tasks") ?? "").split(",").filter(Boolean))];
+  const trendDatasetId = params.get("dataset_id") || undefined;
+  const trendAgentKind = params.get("agent_kind") || undefined;
+  const requestedMetric = params.get("metric");
+  const trendMetric = requestedMetric === "latency" || requestedMetric === "cost" ? requestedMetric : "score";
+  // 显式空值表示用户清空，不在刷新后重新选择；仅补充尚不存在的默认值。
   useEffect(() => {
-    if (!autoSelected.current && tasks.length >= 2) {
-      autoSelected.current = true;
-      setSelectedIds(tasks.slice(0, 2).map((task) => task.task_id));
-    }
-  }, [tasks]);
-
-  useEffect(() => {
-    if (!trendInitialized.current && tasks.length > 0) {
-      trendInitialized.current = true;
-      setTrendDatasetId(tasks[0].dataset_id);
-    }
-  }, [tasks]);
+    const defaults: Record<string, string> = {};
+    if (!params.has("tasks") && tasks.length >= 2) defaults.tasks = tasks.slice(0, 2).map((task) => task.task_id).join(",");
+    if (!params.has("dataset_id") && tasks.length > 0) defaults.dataset_id = tasks[0].dataset_id;
+    if (Object.keys(defaults).length) update(defaults);
+  }, [tasks, params, update]);
 
   const selectedKey = selectedIds.join(",");
   const comparisonState = useAsync(
@@ -156,10 +150,11 @@ export default function EvaluationCompare() {
       series: comparison.runs.map((run, index) => ({
         name: runLabel(run),
         type: "bar",
+        emphasis: { focus: "series" },
         barMaxWidth: 18,
         data: [
-          ...DIMENSION_KEYS.map((key) => run.dimension_scores[key] ?? 0),
-          run.overall_score ?? 0,
+          ...DIMENSION_KEYS.map((key) => run.dimension_scores[key] ?? null),
+          run.overall_score ?? null,
         ],
         itemStyle: {
           // 分类色按固定顺序分配；超出已校验色相数量时退回中性灰，不生成新色
@@ -175,21 +170,21 @@ export default function EvaluationCompare() {
     const config = {
       score: {
         label: "综合分",
-        data: trend.map((point) => point.overall_score ?? 0),
+        data: trend.map((point) => point.overall_score ?? null),
         max: 100,
         axisFormatter: undefined,
         valueFormatter: (value: number) => formatScore(value),
       },
       latency: {
         label: "平均耗时",
-        data: trend.map((point) => point.avg_duration_ms ?? 0),
+        data: trend.map((point) => point.avg_duration_ms ?? null),
         max: undefined,
         axisFormatter: (value: number) => formatDuration(value),
         valueFormatter: (value: number) => formatDuration(value),
       },
       cost: {
         label: "总成本",
-        data: trend.map((point) => point.total_cost ?? 0),
+        data: trend.map((point) => point.total_cost ?? null),
         max: undefined,
         axisFormatter: (value: number) => formatCost(value),
         valueFormatter: (value: number) => formatCost(value),
@@ -245,6 +240,7 @@ export default function EvaluationCompare() {
           symbolSize: 8,
           lineStyle: { color: palette.brand, width: 2 },
           itemStyle: { color: palette.brand },
+          areaStyle: { color: areaGradient(palette.brand) },
           label: {
             show: trend.length <= 8,
             position: "top",
@@ -381,20 +377,21 @@ export default function EvaluationCompare() {
         description="选择至少两个已完成任务，比较不同 Agent 版本、模型或 Prompt 的评分、耗时与成本差异。"
       />
       <Card>
-        <Space style={{ marginBottom: 12 }} wrap>
+        <div className="explorer-toolbar">
           <Select
             mode="multiple"
             style={{ width: 480, maxWidth: "100%" }}
             maxTagCount="responsive"
             placeholder="选择至少两个已完成评测任务（建议同一数据集）"
             value={selectedIds}
-            onChange={setSelectedIds}
+            onChange={(value: string[]) => update({ tasks: value.join(",") })}
+            aria-label="选择对比任务"
             options={taskOptions}
           />
           <span className="muted-inline">
             对比要求：同一数据集、同一维度权重；否则会标记为不可比。
           </span>
-        </Space>
+        </div>
 
         {selectedIds.length < 2 ? (
           <EmptyState
@@ -444,7 +441,7 @@ export default function EvaluationCompare() {
               <div>
                 <Chart option={barOption} style={{ height: 340 }} notMerge />
                 <div className="chart-note">
-                  N/A 维度在图中以 0 展示，具体得分与 N/A 原因以表格为准。
+                  N/A 维度留空，具体得分与 N/A 原因以表格为准。
                 </div>
               </div>
             ) : (
@@ -481,7 +478,7 @@ export default function EvaluationCompare() {
               size="small"
               value={trendMetric}
               onChange={(value) =>
-                setTrendMetric(value as "score" | "latency" | "cost")
+                update({ metric: String(value) })
               }
               options={[
                 { label: "综合分", value: "score" },
@@ -494,7 +491,8 @@ export default function EvaluationCompare() {
               style={{ width: 200 }}
               placeholder="全部数据集"
               value={trendDatasetId}
-              onChange={setTrendDatasetId}
+              onChange={(value) => update({ dataset_id: value ?? "" })}
+              aria-label="趋势数据集筛选"
               options={datasets.map((dataset) => ({
                 value: dataset.dataset_id,
                 label: dataset.name,
@@ -505,7 +503,8 @@ export default function EvaluationCompare() {
               style={{ width: 190 }}
               placeholder="全部 Agent"
               value={trendAgentKind}
-              onChange={setTrendAgentKind}
+              onChange={(value) => update({ agent_kind: value })}
+              aria-label="趋势 Agent 筛选"
               options={(agents.length
                 ? agents
                 : Object.entries(AGENT_LABELS).map(([kind, label]) => ({

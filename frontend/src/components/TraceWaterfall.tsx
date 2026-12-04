@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Button, Tooltip } from "antd";
 import {
   DownOutlined,
@@ -99,12 +99,17 @@ function buildForest(spans: SpanDetail[], origin: number): TreeNode[] {
     mark([node]);
   }
 
+  const sorted = new Set<string>();
   const sortRec = (list: TreeNode[]) => {
     list.sort(
       (a, b) =>
         a.start - b.start || b.duration - a.duration
     );
-    for (const node of list) sortRec(node.children);
+    for (const node of list) {
+      if (sorted.has(node.span.span_id)) continue;
+      sorted.add(node.span.span_id);
+      sortRec(node.children);
+    }
   };
   sortRec(roots);
   return roots;
@@ -133,15 +138,23 @@ const TICKS = [0, 0.25, 0.5, 0.75, 1];
 export function TraceWaterfall({
   spans,
   traceStartedAt,
+  traceDurationMs,
+  traceEndedAt,
   onSelect,
   selectedId,
+  onVisibleSpansChange,
 }: {
   spans: SpanDetail[];
   traceStartedAt: string;
+  traceDurationMs?: number | null;
+  traceEndedAt?: string | null;
   onSelect: (span: SpanDetail) => void;
   selectedId?: string | null;
+  onVisibleSpansChange?: (spans: SpanDetail[]) => void;
 }) {
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
+  const [activeType, setActiveType] = useState<string | null>(null);
+  const timeline = useRef<HTMLDivElement>(null);
 
   const parsedTraceStart = Date.parse(traceStartedAt);
   const spanStarts = spans
@@ -164,6 +177,10 @@ export function TraceWaterfall({
     return out;
   }, [forest, collapsed]);
 
+  useEffect(() => {
+    onVisibleSpansChange?.(rows.map(({ node }) => node.span));
+  }, [rows, onVisibleSpansChange]);
+
   // 时间轴始终按全部 span 计算，折叠不改变刻度
   const end = useMemo(
     () =>
@@ -174,15 +191,23 @@ export function TraceWaterfall({
       ),
     [spans, origin]
   );
-  const total = Math.max(end - origin, 1);
+  const parsedEnd = traceEndedAt ? Date.parse(traceEndedAt) : NaN;
+  const traceDuration = traceDurationMs != null && Number.isFinite(traceDurationMs)
+    ? Math.max(traceDurationMs, 0)
+    : Number.isFinite(parsedEnd) && Number.isFinite(parsedTraceStart)
+      ? Math.max(parsedEnd - parsedTraceStart, 0) : null;
+  const total = Math.max(end - origin, (Number.isFinite(parsedTraceStart) ? parsedTraceStart - origin : 0) + (traceDuration ?? 0), 1);
 
   // 图例按全部 span 统计，折叠子树时不会忽然少一种类型
   const presentTypes = Array.from(new Set(spans.map((s) => s.span_type)));
-  const showLegend = presentTypes.length > 1;
+  const showLegend = presentTypes.length > 0;
   const collapsibleIds = useMemo(() => {
     const ids = new Set<string>();
+    const visited = new Set<string>();
     const walk = (list: TreeNode[]) => {
       for (const node of list) {
+        if (visited.has(node.span.span_id)) continue;
+        visited.add(node.span.span_id);
         if (node.children.length > 0) {
           ids.add(node.span.span_id);
           walk(node.children);
@@ -214,14 +239,22 @@ export function TraceWaterfall({
               {presentTypes.map((type) => {
                 const meta = metaOf(type);
                 return (
-                  <span className="ws-legend__item" key={type}>
+                  <button
+                    type="button"
+                    className="ws-legend__item"
+                    key={type}
+                    aria-pressed={activeType === type}
+                    aria-label={`高亮 ${meta.label} Span`}
+                    onClick={() => setActiveType((current) => current === type ? null : type)}
+                  >
                     <span
                       className="ws-legend__dot"
                       style={{ background: meta.color }}
                       aria-hidden
                     />
                     {meta.label}
-                  </span>
+                    {activeType === type && <span aria-hidden>✓</span>}
+                  </button>
                 );
               })}
             </div>
@@ -254,7 +287,22 @@ export function TraceWaterfall({
       )}
 
       <div className="ws-scroll">
-        <div className="ws-inner">
+        <div
+          className="ws-inner"
+          ref={timeline}
+          onMouseMove={(event) => {
+            const track = (event.target as HTMLElement).closest<HTMLElement>(".ws-track");
+            const element = timeline.current;
+            if (!element) return;
+            element.classList.toggle("ws-inner--cursor", Boolean(track));
+            if (track) {
+              const rect = track.getBoundingClientRect();
+              const ratio = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+              element.style.setProperty("--ws-cursor", `${ratio * 100}%`);
+            }
+          }}
+          onMouseLeave={() => timeline.current?.classList.remove("ws-inner--cursor")}
+        >
           <div className="ws-row ws-row--head">
             <div className="ws-name ws-head">Span</div>
             <div className="ws-track ws-axis">
@@ -270,7 +318,7 @@ export function TraceWaterfall({
                 </span>
               ))}
             </div>
-            <div className="ws-dur ws-head">耗时</div>
+            <div className="ws-dur ws-head">耗时 / 占比</div>
           </div>
 
           {rows.map((row) => {
@@ -298,13 +346,14 @@ export function TraceWaterfall({
                 key={span.span_id}
                 className={`ws-row${failed ? " ws-row--failed" : ""}${
                   selected ? " ws-row--selected" : ""
-                }`}
+                }${activeType && activeType !== span.span_type ? " ws-row--dimmed" : ""}${activeType === span.span_type ? " ws-row--matched" : ""}`}
                 role="button"
                 tabIndex={0}
                 aria-label={label}
                 aria-expanded={hasChildren ? !isCollapsed : undefined}
                 onClick={() => onSelect(span)}
                 onKeyDown={(e) => {
+                  if (e.target !== e.currentTarget) return;
                   if (e.key === "Enter" || e.key === " ") {
                     e.preventDefault();
                     onSelect(span);
@@ -327,9 +376,11 @@ export function TraceWaterfall({
                     />
                   ))}
                   {hasChildren ? (
-                    <span
+                    <button
+                      type="button"
                       className="ws-toggle"
-                      role="presentation"
+                      aria-label={isCollapsed ? "展开子 Span" : "折叠子 Span"}
+                      aria-expanded={!isCollapsed}
                       title={isCollapsed ? "展开子 Span" : "折叠子 Span"}
                       onClick={(e) => {
                         e.stopPropagation();
@@ -337,7 +388,7 @@ export function TraceWaterfall({
                       }}
                     >
                       {isCollapsed ? <RightOutlined /> : <DownOutlined />}
-                    </span>
+                    </button>
                   ) : (
                     <span className="ws-toggle ws-toggle--empty" aria-hidden />
                   )}
@@ -388,7 +439,12 @@ export function TraceWaterfall({
                   </Tooltip>
                 </div>
 
-                <div className="ws-dur">{formatDuration(node.duration)}</div>
+                <div className="ws-dur">
+                  <span>{formatDuration(node.duration)}</span>
+                  <span className="ws-dur__share" title="占 Trace 总耗时；并行 Span 占比不相加">
+                    {traceDuration != null && traceDuration > 0 ? `${(node.duration / traceDuration * 100).toFixed(1)}%` : "—"}
+                  </span>
+                </div>
               </div>
             );
           })}

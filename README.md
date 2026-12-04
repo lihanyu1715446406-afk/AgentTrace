@@ -33,7 +33,7 @@ AgentTrace 是一个基于 **Multi-Agent** 的 AI Agent **自主诊断与优化�
 它的工作闭环是：
 
 1. **理解执行轨迹**：通过 SDK 无侵入采集 Trace / Span / Token，还原 Agent 每一步做了什么、花了多少成本。
-2. **分析异常与成本**：Planning 拆解问题，Multi-Agent（Trace / Error / Cost 分析 + Report Agent）并行分析并汇总。
+2. **分析异常与成本**：Supervisor 分配角色，Trace / Error / Cost 分析 Agent 并行取证，Report Agent 汇总；Planning 作为独立执行架构提供任务拆解与重规划。
 3. **检索历史故障知识**：基于 Qdrant 的 RAG 检索运维手册与历史案例，长期记忆沉淀 Episodic / Semantic 经验。
 4. **交叉验证与反思**：Reflection 对每条结论做证据检查与一致性检查，必要时进行有限次重分析。
 5. **输出带证据链的诊断报告**：结论可追溯到具体的 Trace / Span / 知识条目，并由 Evaluation 给出自动化评估指标。
@@ -46,6 +46,8 @@ AgentTrace 是一个基于 **Multi-Agent** 的 AI Agent **自主诊断与优化�
 
 ✅ **Evaluation Center（新增）**：可管理数据集、异步批量评测、七维评分、独立 LLM 评审、真实 Trace 证据、版本对比。见 [docs/14-Evaluation-Center/](docs/14-Evaluation-Center/README.md)。
 
+**诊断可靠性与 Agent 流程优化**：项目鉴权与检索隔离、共享执行预算、只读工具结果复用、报告复核、混合检索和记忆索引恢复已接入。新增六种架构的配对消融脚本；真实模型消融尚未运行，暂不宣称 Multi-Agent 优于其他架构。
+
 ## 系统架构
 
 ![系统架构](docs/images/architecture.png)
@@ -54,12 +56,14 @@ AgentTrace 是一个基于 **Multi-Agent** 的 AI Agent **自主诊断与优化�
 
 ![诊断流水线](docs/images/pipeline.png)
 
-四个阶段各司其职：
+上图展示能力分层；当前 REST 诊断入口由 `DiagnosisService` 编排，实际流程为：
 
-1. **Planning**：把「这个 Agent 出了什么问题」拆成可执行的诊断步骤，支持条件路由与动态规划。
-2. **Multi-Agent**：Supervisor 协调多个分析 Agent（Trace 分析、错误分析、成本分析）+ Report Agent 汇总。
-3. **Reflection**：对每条结论做证据检查（`SUPPORTED / MISSING / CONTRADICTED / UNVERIFIABLE`）与一致性检查，必要时有限重分析。
-4. **Evaluation**：自动化评估（task_type_accuracy / tool_coverage / fact_coverage）+ LLM-as-a-Judge。
+1. **鉴权与检索**：校验项目 API Key，可选召回项目知识与历史记忆。
+2. **Multi-Agent 取证**：Supervisor 分配 Trace / Error / Cost 角色，同一轮共享相同只读工具调用结果，Report Agent 汇总并标注证据范围与部分失败。
+3. **Reflection**：检查分析结论和最终报告的证据支持情况，在预算内有限重分析；复核未完成时明确提示。
+4. **记忆保存**：仅用户显式开启保存，且复核完整通过时写入项目情景记忆。
+
+Planning 支持基于工具 schema 的计划生成、前序步骤结果引用及保留成功结果的重规划；Evaluation 独立负责批量评测与架构比较，并非每次 `/diagnose` 请求的必经步骤。
 
 ## 界面预览
 
@@ -124,8 +128,9 @@ Python 3.12 · LangGraph · LangChain · FastAPI · SQLAlchemy(asyncio) · Postg
 ## 核心能力
 
 - **采集（SDK）**：`sdk/agenttrace/` 无侵入埋点，采集 Trace / Span / Token 用量，异步 HTTP 上报（API Key 鉴权，服务端只存哈希）。
-- **诊断（Multi-Agent）**：Planning → Multi-Agent（Supervisor + Trace/Error/Cost 分析 + Report Agent）→ Reflection → Evaluation。
-- **检索（RAG + 记忆）**：Qdrant 向量检索（RAG）+ PostgreSQL 长期记忆（Episodic / Semantic / Procedural，含语义去重与巩固）。
+- **诊断（Multi-Agent）**：项目鉴权 → 可选知识/记忆召回 → Supervisor + Trace/Error/Cost 分析 → Report → Reflection 与有限重分析。
+- **检索（RAG + 记忆）**：向量与关键词结果通过 RRF 融合，过滤低相关命中；知识索引按活动版本发布，长期记忆以 PostgreSQL 为正文真源，向量异常时关键词降级并支持重建索引。
+- **执行控制**：嵌套 Agent 共享模型调用、Token 和耗时预算；相同只读工具调用在轮内复用，超长证据明确标注节选。
 - **反思与评估**：证据检查、一致性检查、有限重分析；Evaluation Center 提供数据集、异步批量评测、七维评分、独立 LLM 评审、报告、版本对比与 Markdown 导出。
 - **开放（REST + MCP）**：REST API 供 SDK / Dashboard 使用；MCP Server 把只读诊断工具开放给其他 Agent。
 - **展示（Dashboard）**：React Dashboard（总览 / Trace 浏览器 / Trace 详情 / AI 诊断 / 知识库 / Evaluation Center）。
@@ -245,10 +250,13 @@ uv run python scripts/diagnose_multi.py "全面分析 demo-project 的健康状�
 或通过 REST API：
 
 ```bash
-curl -X POST http://localhost:8000/diagnose \
+curl -X POST 'http://localhost:8000/diagnose?project_id=<project_id>' \
+  -H 'X-API-Key: <创建项目返回的 api_key>' \
   -H "Content-Type: application/json" \
-  -d '{"query": "分析失败率最高的 trace"}'
+  -d '{"query": "分析失败率最高的 trace", "use_retrieval": true, "reflect": true, "save_verified_memory": false, "max_reanalyses": 1}'
 ```
+
+`project_id` 为查询参数，必须与 API Key 对应。Dashboard 使用当前所选项目凭据，本地诊断历史按项目隔离。达到执行预算且尚无可返回报告时返回 429，总耗时超限返回 504。
 
 ### 5. 知识库（RAG）
 
@@ -300,7 +308,7 @@ docker compose up -d --build
 | GET | `/traces` | `X-API-Key` | 列出项目下 Trace |
 | GET | `/traces/{trace_id}` | `X-API-Key` | Trace 详情（spans + token + 成本） |
 | GET | `/overview` | 无 | 全局指标聚合 |
-| POST | `/diagnose` | 无 | AI 综合诊断（Multi-Agent） |
+| POST | `/diagnose` | `X-API-Key` | 项目范围 AI 诊断；需查询参数 `project_id` |
 | GET | `/knowledge` | 无 | 列出知识库文档 |
 | GET | `/evaluation/dataset` | 无 | 兼容 M6：内存标准集与指标 |
 | GET | `/evaluation/dashboard` | 无 | Evaluation Center 总览 |
@@ -316,7 +324,7 @@ docker compose up -d --build
 | GET | `/evaluation/comparison` | 无 | 版本对比（同数据集/同权重才可比） |
 | GET | `/evaluation/trend` | 无 | 历史综合分/耗时/成本趋势 |
 
-> `POST /projects` 返回的一次性明文 API Key 用于 SDK 上报与 `/traces` 查询；服务端只存哈希。
+> `POST /projects` 返回的一次性明文 API Key 用于 SDK 上报、`/traces` 查询与 `/diagnose` 诊断；服务端只存哈希。
 
 > 上表是**直连后端**（`http://localhost:8000`）的路径，SDK 默认按此访问。Dashboard 经 Vite / nginx 同源访问时统一带 `/api` 前缀（如 `/api/traces`、`/api/evaluation/dataset`），由代理去掉前缀后转发，避免与前端路由 `/traces`、`/evaluation` 冲突。
 
@@ -367,15 +375,29 @@ uv run pre-commit run --all-files        # 提交前检查
 
 | 项 | 结果 |
 |---|---|
-| pytest | ✅ 98 passed（含 Evaluation Center 15 项） |
-| ruff / ruff format | ✅ All checks passed / 173 files formatted |
-| mypy | ✅ 0 errors（156 files） |
+| pytest | ✅ 162 passed（含诊断可靠性与 Agent 流程回归） |
+| ruff / ruff format | ✅ 静态检查与格式检查通过 |
+| mypy | ✅ 0 errors（167 个源文件） |
 | 前端类型检查 | ✅ `tsc --noEmit` 通过 |
 | 前端构建 | ✅ `npm run build` 通过（页面级 chunk + 3 vendor chunk） |
-| 真实评测 | ✅ 完整 65 条（ReAct）：93.82 / 100%；Planning 5 条：89.84 / 100%；ReAct 8 条（含 RAG/Memory）：92.31 / 100%；CI smoke 2 条：92.46 / 100% |
+| 真实评测 | 历史版本结果见测试报告；本轮未运行真实 LLM、Embedding 或外部 Qdrant 验证，不能据历史分数推断当前架构收益 |
 | 评测门禁 | ✅ `scripts/eval_ci.py` 支持 `--tags smoke` / `--rerun-failed`，输出 JSON + Markdown 并按阈值退出 |
 
 Evaluation Center 详细测试报告：[docs/14-Evaluation-Center/TEST_REPORT.md](docs/14-Evaluation-Center/TEST_REPORT.md)。
+
+### 架构消融评测
+
+对固定工作流、ReAct、Planning、Multi-Agent、RAG/Memory 管线、Reflection 管线进行交错重复评测，记录配对指标差值、Token、成本、延迟、适用样本数及输入/实现指纹。
+
+```bash
+# 默认只生成计划，不调用模型
+uv run python scripts/eval_ablation.py --project demo-project --tags smoke --limit 4 --repeats 3 --seed 42
+
+# 需数据库、Qdrant、演示数据及模型凭据；会产生真实模型费用
+uv run python scripts/eval_ablation.py --project demo-project --tags smoke --limit 4 --repeats 3 --seed 42 --execute --output-dir artifacts/ablation/run-001
+```
+
+测试使用隔离的 `agenttrace_test` PostgreSQL 数据库。生产前端构建仍有 Ant Design / ECharts vendor chunk 体积提示；评测后台任务仍为单进程执行，服务重启不支持从上次用例续跑。
 
 ## 环境变量
 
@@ -385,6 +407,8 @@ Evaluation Center 详细测试报告：[docs/14-Evaluation-Center/TEST_REPORT.md
 - `SILICONFLOW_API_KEY` / `SILICONFLOW_EMBEDDING_MODEL` — Embedding（RAG）
 - `POSTGRES_*` — 数据库连接
 - `QDRANT_URL` — 向量库
+- `MAX_MODEL_CALLS` / `MAX_DIAGNOSIS_TOKENS` / `MODEL_MAX_OUTPUT_TOKENS` — 请求模型调用与 Token 预算；供应商未返回用量时使用应用侧估算，并非精确账单上限
+- `MODEL_TIMEOUT_SECONDS` / `MODEL_MAX_RETRIES` / `MAX_EXECUTION_SECONDS` / `MAX_REFLECTION_ROUNDS` — 模型超时、重试、总耗时及反思轮次上限
 - `EVALUATION_JUDGE_MODEL` — 评测评审模型（默认 `deepseek-chat`，与 Agent 解耦）
 - `EVALUATION_JUDGE_API_KEY` / `EVALUATION_JUDGE_BASE_URL` — 可选，独立评审供应商；留空回落 DeepSeek
 - `EVALUATION_INPUT_PRICE_PER_MTOK` / `EVALUATION_OUTPUT_PRICE_PER_MTOK` — 成本估算价格（USD / 1M tokens）
@@ -393,6 +417,8 @@ Evaluation Center 详细测试报告：[docs/14-Evaluation-Center/TEST_REPORT.md
 
 - 项目规划：[docs/00-项目规划/](docs/00-项目规划/)
 - 开发进度：[docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md)
+- 诊断可靠性：[docs/15-诊断可靠性改进.md](docs/15-诊断可靠性改进.md)
+- Agent 流程与消融：[docs/16-Agent流程优化与消融评测.md](docs/16-Agent流程优化与消融评测.md)
 - Evaluation Center：[架构说明](docs/14-Evaluation-Center/README.md) · [学习文档](docs/14-Evaluation-Center/LEARNING.md) · [数据库](docs/14-Evaluation-Center/DATABASE.md) · [API](docs/14-Evaluation-Center/API.md) · [测试报告](docs/14-Evaluation-Center/TEST_REPORT.md)
 
 ## License

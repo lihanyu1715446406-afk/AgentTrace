@@ -23,3 +23,4 @@ class MultiAgentState(TypedDict, total=False):
     assigned_roles: list[str]
     analysis_results: Annotated[list[AnalysisResult], operator.add]
     final_report: str
+    context: dict

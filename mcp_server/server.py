@@ -23,11 +23,11 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from backend.app.core.database import async_session_factory
 from backend.app.repositories import (
     ProjectRepository,
-    SpanRepository,
     TokenUsageRepository,
     TraceRepository,
 )
-from backend.app.schemas import CostSummary, SpanDetail, TraceDetail
+from backend.app.schemas import CostSummary, TraceDetail
+from backend.app.tools.span_tools import build_span_query_tool
 
 
 def _trace_to_dict(trace) -> dict:
@@ -40,23 +40,6 @@ def _trace_to_dict(trace) -> dict:
         ended_at=trace.ended_at,
         duration_ms=trace.duration_ms,
         metadata=trace.metadata_,
-    ).model_dump(mode="json")
-
-
-def _span_to_dict(span) -> dict:
-    return SpanDetail(
-        span_id=span.span_id,
-        trace_id=span.trace_id,
-        parent_span_id=span.parent_span_id,
-        name=span.name,
-        span_type=span.span_type,
-        status=span.status,
-        started_at=span.started_at,
-        ended_at=span.ended_at,
-        duration_ms=span.duration_ms,
-        input=span.input,
-        output=span.output,
-        error=span.error,
     ).model_dump(mode="json")
 
 
@@ -95,25 +78,21 @@ async def query_span(
     trace_id: str | None = None,
     span_id: str | None = None,
     limit: int = 100,
+    offset: int = 0,
+    status: str | None = None,
 ) -> str:
-    """span_query 的实现：查单条 span 或列出某 trace 下的全部 span。"""
-    async with session_factory() as session:
-        repo = SpanRepository(session)
-
-        if span_id:
-            span = await repo.get_by_span_id(span_id)
-            if span is None:
-                return json.dumps({"error": f"未找到 span_id={span_id}"}, ensure_ascii=False)
-            return json.dumps({"span": _span_to_dict(span)}, ensure_ascii=False)
-
-        if trace_id:
-            spans = await repo.list_by_trace(trace_id)
-            return json.dumps(
-                {"spans": [_span_to_dict(s) for s in spans[:limit]]},
-                ensure_ascii=False,
-            )
-
-        return json.dumps({"error": "必须提供 span_id 或 trace_id 之一"}, ensure_ascii=False)
+    """复用内部 span_query 的分页、状态筛选与参数校验。"""
+    return str(
+        await build_span_query_tool(session_factory).ainvoke(
+            {
+                "trace_id": trace_id,
+                "span_id": span_id,
+                "limit": limit,
+                "offset": offset,
+                "status": status,
+            }
+        )
+    )
 
 
 async def analyze_cost(
@@ -171,9 +150,13 @@ def build_server(
         trace_id: str | None = None,
         span_id: str | None = None,
         limit: int = 100,
+        offset: int = 0,
+        status: str | None = None,
     ) -> str:
-        """查询执行单元：span_id 返回单条详情，trace_id 返回该轨迹全部 span。"""
-        return await query_span(sf, trace_id=trace_id, span_id=span_id, limit=limit)
+        """查询执行单元：支持 status 筛选与 offset 分页；按 next_offset 继续查询。"""
+        return await query_span(
+            sf, trace_id=trace_id, span_id=span_id, limit=limit, offset=offset, status=status
+        )
 
     @mcp.tool()
     async def cost_analysis(

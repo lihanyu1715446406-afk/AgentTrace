@@ -16,7 +16,7 @@ class KnowledgeSearchInput(BaseModel):
     query: str = Field(description="要检索的知识问题或关键词")
     document_type: str | None = Field(default=None, description="按文档类型等值过滤（可选）")
     source: str | None = Field(default=None, description="按来源等值过滤（可选）")
-    top_k: int = Field(default=4, description="返回的最相关片段数")
+    top_k: int = Field(default=4, ge=1, le=20, description="返回的最相关片段数")
 
 
 def build_knowledge_search_tool(retriever: KnowledgeRetriever) -> StructuredTool:

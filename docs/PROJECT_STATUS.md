@@ -187,7 +187,7 @@
 
 ## 下一步
 
-- M0~M8 + Evaluation Center 已完成并验收；5 项遗留优化全部完成并验证。
+- M0~M8 + Evaluation Center 已完成；已继续加固诊断 Agent 主流程、知识/记忆检索与可重复架构对比。
 - 后端回归验证 ✅：`uv run ruff check`（All checks passed）、`uv run ruff format --check`（173 files formatted）、`uv run pytest`（98 passed）、`uv run mypy`（0 errors，156 files）。
 - 前端验证 ✅：`tsc --noEmit` 通过；`npm run build`（6.87s，页面级 chunk + vendor chunk；ECharts 已按需引入）。
 - Evaluation Center 真实评测 ✅：Planning 5/5：v2 89.84；ReAct 8/8（含 RAG/Memory）：92.31，RAG 77.81、Memory 83.33；Planning 对 ReAct 正确 N/A 并重归一化；版本对比/性能成本表/趋势可用。
@@ -205,6 +205,25 @@
 5. 导出 PDF/Markdown 评测报告。
 
 ## 对应学习文档
+
+### 诊断可靠性与评测准确性加固（2026-12-04）
+
+- Span 查询支持数据库分页、状态筛选和明确的证据完整性标记；ErrorAnalyzer 直接检索错误 Span，MCP 复用同一实现。
+- 专业分析节点增加可配置超时与失败隔离；汇总失败时返回已有分析；部分失败不会被评测判为完整执行成功。
+- Reflector 增加最终报告证据审查；修复事实匹配的常见否定、英文边界与 RAG 文档/来源双重命中的 Recall 计算。
+- 新报告保存实际用例快照和评分配置指纹，严格阻止不一致条件的版本比较；历史报告需重新评测后再比较。
+- 验证：完整回归 135 passed；随后补充数字匹配边界后，相关模块 56 passed。Ruff 与 mypy 通过。
+- 设计、兼容性与后续边界见 [诊断可靠性与评测准确性改进](15-诊断可靠性改进.md)。
+
+### Agent 主流程与检索可靠性（2026-12-04）
+
+- `/diagnose` 现要求项目 Key，接入项目范围工具、请求内只读缓存、知识/记忆召回和有限 Reflection；只有显式请求且复核全通过才存项目记忆。
+- 模型调用、Token 预留、模型超时、总耗时和分析轮次都有请求级上限。证据送入模型前显式提示节选；响应证据本身保留。
+- Planning 计划基于实际注册工具 schema，可引用前步成功输出；重规划包含已完成结果及剩余计划。
+- RAG 混合召回并按文档活动版本过滤；知识索引失败不会覆盖已发布版本。Memory 数据库存储优先，向量索引失败可关键词降级并显式重建。
+- 增加六种架构的交错、配对消融脚本，记录实现/输入指纹、逐用例证据及适用率；尚未执行真实模型对比，不预判 Multi-Agent 收益。
+- 验证：pytest 162 passed；mypy 167 个源文件无错误；Ruff、前端 TypeScript/生产构建、消融脚本 dry-run 通过。生产构建提示 Ant Design/ECharts vendor chunk 较大。
+- 详见 [Agent 流程优化与消融评测](16-Agent流程优化与消融评测.md)。
 
 - 规划文档：`docs/00-项目规划/`。
 - 学习文档（15 要素格式）：`docs/02-Agent基础`、`docs/03-Tool-Calling`、`docs/04-Planning`、`docs/05-Multi-Agent`、`docs/06-RAG`、`docs/07-Memory`、`docs/08-Reflection`、`docs/09-Evaluation`、`docs/10-SDK与数据采集`、`docs/11-MCP`、`docs/12-工程化`、`docs/13-项目源码解析`。

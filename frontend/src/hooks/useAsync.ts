@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 export interface AsyncState<T> {
   data: T | null;
   loading: boolean;
+  refreshing: boolean;
   error: string | null;
   reload: () => void;
 }
@@ -19,25 +20,41 @@ export function useAsync<T>(
   const [data, setData] = useState<T | null>(null);
   const [loading, setLoading] = useState<boolean>(enabled);
   const [error, setError] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const hasData = useRef(false);
+  const pending = useRef(false);
 
   const fnRef = useRef(fn);
   fnRef.current = fn;
   const requestId = useRef(0);
 
-  const load = useCallback(() => {
+  const load = useCallback((reset = false) => {
+    // 轮询遇到慢请求时等待当前响应，避免持续丢弃仍有效的结果。
+    if (pending.current && !reset) return;
     const id = ++requestId.current;
+    if (reset) {
+      hasData.current = false;
+      setData(null);
+    }
     if (!enabled) {
+      hasData.current = false;
+      pending.current = false;
       setData(null);
       setError(null);
       setLoading(false);
+      setRefreshing(false);
       return;
     }
-    setLoading(true);
+    pending.current = true;
+    setLoading(!hasData.current);
+    setRefreshing(hasData.current);
     setError(null);
-    fnRef
-      .current()
+    Promise.resolve().then(() => fnRef.current())
       .then((d) => {
-        if (id === requestId.current) setData(d);
+        if (id === requestId.current) {
+          hasData.current = true;
+          setData(d);
+        }
       })
       .catch((e: unknown) => {
         if (id === requestId.current) {
@@ -45,12 +62,16 @@ export function useAsync<T>(
         }
       })
       .finally(() => {
-        if (id === requestId.current) setLoading(false);
+        if (id === requestId.current) {
+          pending.current = false;
+          setLoading(false);
+          setRefreshing(false);
+        }
       });
   }, [enabled]);
 
   useEffect(() => {
-    load();
+    load(true);
     // 卸载或依赖变化时让旧请求的响应失效，避免对已卸载组件 setState。
     return () => {
       requestId.current += 1;
@@ -58,5 +79,6 @@ export function useAsync<T>(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [load, ...deps]);
 
-  return { data, loading, error, reload: load };
+  const reload = useCallback(() => load(), [load]);
+  return { data, loading, refreshing, error, reload };
 }

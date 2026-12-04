@@ -23,6 +23,7 @@ class AnalysisResult(BaseModel):
     findings: list[str] = Field(default_factory=list, description="发现点列表")
     data: dict = Field(default_factory=dict, description="支撑结论的工具原始数据")
     error: str | None = Field(default=None, description="该分析失败时的错误信息")
+    evidence_ids: list[str] = Field(default_factory=list, description="程序提取的原始证据标识")
 
 
 class AnalysisDraft(BaseModel):
@@ -51,3 +52,6 @@ class SupervisorResult(BaseModel):
     assigned_roles: list[str]
     analysis_results: list[AnalysisResult]
     final_report: str
+    warnings: list[str] = Field(default_factory=list)
+    reflection: dict | None = None
+    usage: dict = Field(default_factory=dict)

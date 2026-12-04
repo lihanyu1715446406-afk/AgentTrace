@@ -1,15 +1,17 @@
-import { useState } from "react";
+import { SoftTag as Tag } from "../components/SoftTag";
+import { useEffect, useRef, useState } from "react";
+import { useProject } from "../context/ProjectContext";
 import {
   Alert,
   Button,
   Card,
+  Checkbox,
   Col,
   Empty,
   Input,
   Row,
   Space,
   Spin,
-  Tag,
 } from "antd";
 import {
   ArrowRightOutlined,
@@ -22,6 +24,7 @@ import { apiPost } from "../api/client";
 import { EmptyState } from "../components/PageState";
 import { PageHeader } from "../components/PageHeader";
 import { JsonViewer } from "../components/JsonBlock";
+import { ReportContent, TraceLinks } from "../components/ReportContent";
 import { useToast } from "../components/ToastNotification";
 import { formatDateTime } from "../utils/format";
 import type { SupervisorResult } from "../types";
@@ -42,9 +45,9 @@ interface HistoryEntry {
   result: SupervisorResult;
 }
 
-function loadHistory(): HistoryEntry[] {
+function loadHistory(key: string): HistoryEntry[] {
   try {
-    const raw = window.localStorage.getItem(HISTORY_KEY);
+    const raw = window.localStorage.getItem(key);
     if (!raw) return [];
     const parsed = JSON.parse(raw) as unknown;
     if (!Array.isArray(parsed)) return [];
@@ -67,14 +70,32 @@ function makeId(): string {
 }
 
 export default function Diagnose() {
+  const { projectId, apiKey, ready, openSettings } = useProject();
+  const historyKey = `${HISTORY_KEY}:${projectId}`;
+  const requestVersion = useRef(0);
   const { message } = useToast();
   const [query, setQuery] = useState("");
+  const [remember, setRemember] = useState(false);
   const [result, setResult] = useState<SupervisorResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [history, setHistory] = useState<HistoryEntry[]>(loadHistory);
+  const [history, setHistory] = useState<HistoryEntry[]>(() => loadHistory(historyKey));
+
+  useEffect(() => {
+    requestVersion.current += 1;
+    setResult(null);
+    setError(null);
+    setLoading(false);
+    setHistory(loadHistory(historyKey));
+  }, [historyKey, apiKey]);
 
   const run = () => {
+    if (loading) return;
+    if (!ready) {
+      openSettings();
+      setError("请先选择项目并填写 API Key");
+      return;
+    }
     if (!query.trim()) {
       setError("请输入诊断问题");
       return;
@@ -83,8 +104,11 @@ export default function Diagnose() {
     setError(null);
     setResult(null);
     const submitted = query.trim();
-    apiPost<SupervisorResult>("/diagnose", { query: submitted })
+    const version = ++requestVersion.current;
+    apiPost<SupervisorResult>(`/diagnose?project_id=${encodeURIComponent(projectId)}`,
+      { query: submitted, save_verified_memory: remember }, { "X-API-Key": apiKey })
       .then((data) => {
+        if (version !== requestVersion.current) return;
         setResult(data);
         // 仅保存在当前浏览器，明确标注为本地会话记录
         const entry: HistoryEntry = {
@@ -99,21 +123,25 @@ export default function Diagnose() {
             HISTORY_LIMIT
           );
           try {
-            window.localStorage.setItem(HISTORY_KEY, JSON.stringify(next));
+            window.localStorage.setItem(historyKey, JSON.stringify(next));
           } catch {
             // 存储已满或不可用时只保留本次会话内的记录
           }
           return next;
         });
       })
-      .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
-      .finally(() => setLoading(false));
+      .catch((e: unknown) => {
+        if (version === requestVersion.current) setError(e instanceof Error ? e.message : String(e));
+      })
+      .finally(() => {
+        if (version === requestVersion.current) setLoading(false);
+      });
   };
 
   const clearHistory = () => {
     setHistory([]);
     try {
-      window.localStorage.removeItem(HISTORY_KEY);
+      window.localStorage.removeItem(historyKey);
     } catch {
       // 忽略存储异常
     }
@@ -129,6 +157,13 @@ export default function Diagnose() {
     }
   };
 
+  const focusSection = (id: string) => {
+    const section = document.getElementById(id);
+    section?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+    section?.focus({ preventScroll: true });
+  };
+  const roles = result ? [...new Set([...result.assigned_roles, ...result.analysis_results.map((item) => item.role)])] : [];
+
   return (
     <div>
       <PageHeader
@@ -136,7 +171,7 @@ export default function Diagnose() {
         description="多 Agent 协同分析 Trace、错误与成本；诊断历史仅保存在当前浏览器，不会上传或持久化到服务端。"
       />
 
-      <Card>
+      <section className="page-canvas" aria-label="诊断问题">
         <div className="diagnose-console">
           <Input.TextArea
             className="console-input"
@@ -165,6 +200,9 @@ export default function Diagnose() {
               ))}
             </div>
             <div className="diagnose-console__actions">
+              <Checkbox checked={remember} onChange={(event) => setRemember(event.target.checked)}>
+                复核通过后保存为项目记忆
+              </Checkbox>
               <span className="muted-inline">Ctrl / ⌘ + Enter 提交</span>
               <Button
                 type="primary"
@@ -187,7 +225,7 @@ export default function Diagnose() {
             style={{ marginTop: 12 }}
           />
         )}
-      </Card>
+      </section>
 
       <Row gutter={[16, 16]} style={{ marginTop: 16 }}>
         <Col xs={24} lg={17}>
@@ -210,33 +248,44 @@ export default function Diagnose() {
 
           {result && (
             <div>
-              <Card size="small" style={{ marginBottom: 12 }}>
+              {result.warnings?.map((warning) => (
+                <Alert key={warning} type="warning" showIcon message={warning} style={{ marginBottom: 12 }} />
+              ))}
+              {result.reflection && (
+                <Alert type={result.reflection.verified ? "success" : "warning"} showIcon
+                  message={result.reflection.verified ? "证据复核通过" : "部分结论仍需核实"}
+                  style={{ marginBottom: 12 }} />
+              )}
+              <section className="diagnosis-pipeline" aria-label="Agent 协作调度管线">
                 <div className="diagnose-meta">
                   <span className="muted-inline">任务类型</span>
                   <Tag color="blue">{result.task_type ?? "未知"}</Tag>
-                  <span className="muted-inline">调度角色</span>
-                  <span className="role-chain">
-                    {result.assigned_roles.length === 0 ? (
-                      <span className="muted-inline">无</span>
-                    ) : (
-                      result.assigned_roles.map((role, index) => (
-                        <span className="role-chain__item" key={`${role}-${index}`}>
-                          {index > 0 && (
-                            <ArrowRightOutlined className="role-chain__arrow" aria-hidden />
-                          )}
-                          <Tag>{role}</Tag>
-                        </span>
-                      ))
-                    )}
-                  </span>
                 </div>
-              </Card>
+                <div className="pipeline-nodes">
+                  <span className="pipeline-node pipeline-node--supervisor">Supervisor</span>
+                  {roles.map((role) => {
+                    const indexes = result.analysis_results.flatMap((item, i) => item.role === role ? [i] : []);
+                    const failed = indexes.some((i) => Boolean(result.analysis_results[i].error));
+                    return <div className="pipeline-step" key={role}>
+                      <ArrowRightOutlined aria-hidden className="muted-inline" />
+                      <button type="button" className={`pipeline-node${failed ? " pipeline-node--error" : ""}`}
+                        disabled={!indexes.length} onClick={() => focusSection(`diagnosis-analysis-${indexes[0]}`)}>
+                        <span>{role}</span><small>{!indexes.length ? "无分析结果" : failed ? "分析异常" : "查看分析"}</small>
+                      </button>
+                    </div>;
+                  })}
+                  <ArrowRightOutlined aria-hidden className="muted-inline" />
+                  <button type="button" className="pipeline-node" onClick={() => focusSection("diagnosis-report")}>最终报告</button>
+                </div>
+              </section>
 
               {result.analysis_results.map((analysis, index) => (
                 <Card
                   key={`${analysis.role}-${index}`}
                   size="small"
                   className="analysis-card"
+                  id={`diagnosis-analysis-${index}`}
+                  tabIndex={-1}
                   title={
                     <Space size={8}>
                       <Tag color="geekblue">{analysis.role}</Tag>
@@ -245,11 +294,11 @@ export default function Diagnose() {
                   }
                   style={{ marginBottom: 12 }}
                 >
-                  <div className="analysis-summary">{analysis.summary}</div>
+                  <div className="analysis-summary"><TraceLinks text={analysis.summary} /></div>
                   {analysis.findings.length > 0 && (
                     <ul className="plain-list">
                       {analysis.findings.map((finding, i) => (
-                        <li key={`${finding}-${i}`}>{finding}</li>
+                        <li key={`${finding}-${i}`}><TraceLinks text={finding} /></li>
                       ))}
                     </ul>
                   )}
@@ -258,7 +307,7 @@ export default function Diagnose() {
                   )}
                   {analysis.error && (
                     <Alert
-                      type="warning"
+                      type="error"
                       showIcon
                       message={analysis.error}
                       style={{ marginTop: 12 }}
@@ -268,6 +317,8 @@ export default function Diagnose() {
               ))}
 
               <Card
+                id="diagnosis-report"
+                tabIndex={-1}
                 size="small"
                 title="最终报告"
                 extra={
@@ -281,7 +332,7 @@ export default function Diagnose() {
                   </Button>
                 }
               >
-                <div className="report-body">{result.final_report}</div>
+                <ReportContent text={result.final_report} />
               </Card>
             </div>
           )}
@@ -324,6 +375,7 @@ export default function Diagnose() {
                     type="button"
                     key={entry.id}
                     className="diagnose-history__item"
+                    disabled={loading}
                     onClick={() => {
                       setQuery(entry.query);
                       setResult(entry.result);

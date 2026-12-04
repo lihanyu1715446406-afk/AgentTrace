@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-import uuid
+import logging
 
+from sqlalchemy import text as sql_text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from ..models import KnowledgeDocument
@@ -12,6 +13,9 @@ from ..schemas.rag import IngestionResult
 from .chunking import split_text
 from .embedding import EmbeddingProvider
 from .vector_store import QdrantVectorStore
+from .versioning import chunk_id, index_version
+
+logger = logging.getLogger(__name__)
 
 
 class KnowledgeIngestor:
@@ -49,13 +53,24 @@ class KnowledgeIngestor:
 
         await self._vector_store.ensure_collection()
         vectors = await self._embeddings.aembed_documents(chunks)
+        version = index_version(
+            content,
+            title,
+            source,
+            document_type,
+            self._chunk_size,
+            self._chunk_overlap,
+            f"{type(self._embeddings).__qualname__}:"
+            f"{getattr(self._embeddings, 'model', '')}:{self._vector_store.dimension}",
+        )
 
         points = [
             {
-                "id": str(uuid.uuid4()),
+                "id": chunk_id(document_id, version, i),
                 "vector": vector,
                 "payload": {
                     "document_id": document_id,
+                    "index_version": version,
                     "chunk_index": i,
                     "text": text,
                     "title": title,
@@ -65,12 +80,19 @@ class KnowledgeIngestor:
             }
             for i, (text, vector) in enumerate(zip(chunks, vectors, strict=True))
         ]
-        # 幂等：先清掉旧 chunk，再写入新 chunk。
-        await self._vector_store.delete_by_document(document_id)
-        await self._vector_store.upsert(points)
-
         async with self._session_factory() as session:
+            await session.execute(
+                sql_text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+                {"key": f"knowledge:{document_id}"},
+            )
+            await self._vector_store.upsert(points)
             repo = KnowledgeDocumentRepository(session)
+            active_metadata = {
+                **(metadata or {}),
+                "_index_version": version,
+                "_chunk_size": self._chunk_size,
+                "_chunk_overlap": self._chunk_overlap,
+            }
             doc = await repo.get_by_document_id(document_id)
             if doc is None:
                 await repo.add(
@@ -80,7 +102,7 @@ class KnowledgeIngestor:
                         source=source,
                         content=content,
                         document_type=document_type,
-                        metadata_=metadata,
+                        metadata_=active_metadata,
                     )
                 )
             else:
@@ -88,8 +110,23 @@ class KnowledgeIngestor:
                 doc.source = source
                 doc.content = content
                 doc.document_type = document_type
-                doc.metadata_ = metadata
+                doc.metadata_ = active_metadata
             await session.commit()
+
+        # 清理时重新读取活动版本，避免并发发布误删新数据。
+        try:
+            async with self._session_factory() as session:
+                await session.execute(
+                    sql_text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+                    {"key": f"knowledge:{document_id}"},
+                )
+                active = await KnowledgeDocumentRepository(session).get_by_document_id(document_id)
+                if active and (active.metadata_ or {}).get("_index_version"):
+                    await self._vector_store.delete_by_document(
+                        document_id, keep_version=(active.metadata_ or {})["_index_version"]
+                    )
+        except Exception:
+            logger.warning("知识活动版本已发布，旧索引清理稍后重试：%s", document_id, exc_info=True)
 
         return IngestionResult(
             document_id=document_id,

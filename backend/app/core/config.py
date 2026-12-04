@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -48,9 +49,17 @@ class Settings(BaseSettings):
     postgres_db: str = "agenttrace"
 
     # 诊断任务约束
-    max_plan_steps: int = 10
-    max_execution_seconds: int = 300
-    max_reflection_rounds: int = 3
+    max_plan_steps: int = Field(default=10, ge=1, le=100)
+    max_execution_seconds: int = Field(default=300, ge=1)
+    max_reflection_rounds: int = Field(default=3, ge=0, le=3)
+    analyzer_timeout_seconds: float = Field(default=60, gt=0)
+    max_model_calls: int = Field(default=40, ge=1)
+    max_diagnosis_tokens: int = Field(default=60000, ge=1)
+    model_max_output_tokens: int = Field(default=2048, ge=1)
+    model_timeout_seconds: float = Field(default=45, gt=0)
+    model_max_retries: int = Field(default=1, ge=0, le=3)
+    rag_min_vector_score: float = Field(default=0.35, ge=0, le=1)
+    rag_min_lexical_score: float = Field(default=0.15, ge=0, le=1)
 
     # Evaluation Center：独立评审模型（与被测 Agent 解耦）
     evaluation_judge_model: str = "deepseek-chat"

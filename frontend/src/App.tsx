@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
-import { Button, Drawer, Layout, Menu, Spin, Tooltip } from "antd";
+import { Button, Drawer, Layout, Menu, Spin, Tooltip, type MenuProps } from "antd";
 import {
   ApartmentOutlined,
   BookOutlined,
@@ -39,7 +39,7 @@ const { Sider, Header, Content } = Layout;
 
 const SIDER_KEY = "agenttrace_sider_collapsed";
 
-const menuItems = [
+const navigationItems = [
   { key: "/", icon: <DashboardOutlined />, label: <Link to="/">总览</Link> },
   {
     key: "/traces",
@@ -49,6 +49,12 @@ const menuItems = [
   { key: "/diagnose", icon: <RobotOutlined />, label: <Link to="/diagnose">AI 诊断</Link> },
   { key: "/knowledge", icon: <BookOutlined />, label: <Link to="/knowledge">知识库</Link> },
   { key: "/evaluation", icon: <ExperimentOutlined />, label: <Link to="/evaluation">评估</Link> },
+];
+
+const menuItems: MenuProps["items"] = [
+  { type: "group", key: "observe", label: "观测", children: navigationItems.slice(0, 2) },
+  { type: "group", key: "diagnosis", label: "诊断与知识", children: navigationItems.slice(2, 4) },
+  { type: "group", key: "evaluate", label: "评测", children: navigationItems.slice(4) },
 ];
 
 const PAGE_TITLES: Array<{ match: (p: string) => boolean; title: string; parent?: { to: string; label: string } }> = [
@@ -131,7 +137,7 @@ function SiderFoot({
           onClick={toggle}
           aria-label={isDark ? "切换到浅色模式" : "切换到深色模式"}
         >
-          {!collapsed && <span>浅色模式</span>}
+          {!collapsed && <span>{isDark ? "浅色模式" : "深色模式"}</span>}
         </Button>
       </Tooltip>
       {onToggleCollapse && (

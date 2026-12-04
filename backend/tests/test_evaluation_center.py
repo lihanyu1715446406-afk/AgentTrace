@@ -23,6 +23,7 @@ from backend.app.models import EvaluationCaseResult, TokenUsage, Trace
 from backend.app.schemas.evaluation_center import (
     DatasetImportRequest,
     EvaluationCaseCreate,
+    EvaluationCaseUpdate,
     EvaluationDatasetCreate,
     EvaluationTaskCreate,
     ExecutionEvidence,
@@ -403,6 +404,34 @@ async def test_comparison_requires_same_dataset(seeded, session_factory) -> None
     assert len(comparison.runs) == 2
     assert comparison.best_run_id in (first.task_id, second.task_id)
     assert len(trend) == 2
+
+
+async def test_comparison_rejects_changed_cases_in_same_dataset(seeded, session_factory) -> None:
+    async with session_factory() as session:
+        datasets = EvaluationDatasetService(session)
+        dataset = await datasets.create(EvaluationDatasetCreate(name="snapshot-check"))
+        await datasets.add_case(
+            dataset.dataset_id,
+            EvaluationCaseCreate(case_id="case-a", query="查询 Trace"),
+        )
+    first = await _create_task(session_factory, seeded["project_id"], dataset.dataset_id)
+    runner = EvaluationRunner(
+        session_factory=session_factory, executor_factory=lambda _task: FakeExecutor()
+    )
+    await runner.run_task(first.task_id)
+    async with session_factory() as session:
+        await EvaluationDatasetService(session).update_case(
+            dataset.dataset_id, "case-a", EvaluationCaseUpdate(query="查询 Trace 并解释失败原因")
+        )
+    second = await _create_task(session_factory, seeded["project_id"], dataset.dataset_id)
+    await runner.run_task(second.task_id)
+    async with session_factory() as session:
+        comparison = await EvaluationTaskService(session, runner).comparison(
+            [first.task_id, second.task_id]
+        )
+    assert comparison.comparable is False
+    assert comparison.best_run_id is None
+    assert any("实际用例快照" in reason for reason in comparison.reasons)
 
 
 def test_react_planning_is_na_not_zero() -> None:

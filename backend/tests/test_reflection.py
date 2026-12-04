@@ -58,6 +58,17 @@ async def test_reflector_supported_no_reanalysis() -> None:
     assert reflection.needs_reanalysis is False
 
 
+async def test_reflector_checks_claim_added_only_in_final_report() -> None:
+    result = _result()
+    result.final_report = _MISSING
+    reflection = await Reflector(judge=_mixed_judge).reflect(result)
+    assert reflection.needs_reanalysis is True
+    assert any(
+        claim.claim == f"[final_report] {_MISSING}" and claim.status == EvidenceStatus.MISSING
+        for claim in reflection.claims
+    )
+
+
 async def test_reflector_consistency_conflict() -> None:
     async def checker(claims: list[str]) -> list[ConsistencyIssue]:
         return [ConsistencyIssue(description="登录链路既成功又失败", claims=claims)]

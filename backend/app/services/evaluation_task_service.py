@@ -253,6 +253,21 @@ class EvaluationTaskService:
             reasons.append("参与对比的任务使用了不同数据集，结果不可比")
         if any(task.dimension_weights != first.dimension_weights for task in ordered):
             reasons.append("参与对比的任务使用了不同维度权重，评分标准不一致")
+        if any(task.metric_weights != first.metric_weights for task in ordered):
+            reasons.append("参与对比的任务使用了不同指标权重，评分标准不一致")
+        if any(task.metric_config != first.metric_config for task in ordered):
+            reasons.append("参与对比的任务使用了不同指标配置，评分标准不一致")
+        reports = [task.report or {} for task in ordered]
+        for key, label in (
+            ("dataset_fingerprint", "实际用例快照"),
+            ("scoring_fingerprint", "评分配置"),
+            ("scoring_version", "评分版本"),
+        ):
+            values = [report.get(key) for report in reports]
+            if not all(values):
+                reasons.append(f"历史报告缺少{label}指纹或版本，请重新评测后再比较")
+            elif len(set(values)) > 1:
+                reasons.append(f"参与对比的任务使用了不同{label}，结果不可比")
         if any(task.pass_threshold != first.pass_threshold for task in ordered):
             warnings.append("任务的及格阈值不同，通过判定不可直接比较")
         if any(
@@ -295,7 +310,7 @@ class EvaluationTaskService:
             dataset_name=dataset.name if dataset is not None else None,
             dimensions=_DIMENSION_ORDER,
             runs=runs,
-            best_run_id=best.task_id if best is not None else None,
+            best_run_id=best.task_id if best is not None and not reasons else None,
         )
 
     async def trend(

@@ -1,3 +1,5 @@
+import { MetricValue } from "../../components/MetricValue";
+import { SoftTag as Tag } from "../../components/SoftTag";
 import { useEffect, useState } from "react";
 import {
   Alert,
@@ -10,7 +12,6 @@ import {
   Row,
   Space,
   Table,
-  Tag,
   Typography,
 } from "antd";
 import {
@@ -129,7 +130,7 @@ export default function EvaluationTaskDetail() {
   };
 
   if (taskState.loading && !task) return <LoadingSkeleton preset="detail" rows={8} />;
-  if (taskState.error) {
+  if (taskState.error && !task) {
     return <PageError message={taskState.error} onRetry={taskState.reload} />;
   }
   if (!task) return null;
@@ -188,7 +189,7 @@ export default function EvaluationTaskDetail() {
       )}
       <Button
         icon={<ReloadOutlined />}
-        loading={taskState.loading}
+        loading={taskState.loading || taskState.refreshing}
         onClick={() => {
           taskState.reload();
           resultsState.reload();
@@ -296,6 +297,7 @@ export default function EvaluationTaskDetail() {
 
   return (
     <div>
+      {taskState.error && <PageError message={taskState.error} onRetry={taskState.reload} />}
       <Card
         title={
           <Space wrap>
@@ -336,7 +338,7 @@ export default function EvaluationTaskDetail() {
             style={{ marginBottom: 12 }}
           />
         )}
-        <Descriptions column={{ xs: 1, sm: 2, lg: 3 }} size="small" bordered>
+        <Descriptions column={{ xs: 1, sm: 2, lg: 3 }} size="small" className="meta-strip">
           <Descriptions.Item label="任务 ID">
             <span className="tnum">{task.task_id}</span>
           </Descriptions.Item>
@@ -404,20 +406,20 @@ export default function EvaluationTaskDetail() {
             <div className="detail-stat">
               <div className="detail-stat__label">实际通过率</div>
               <div className="detail-stat__value">
-                {formatPercent(report.pass_rate)}
+                <MetricValue text={formatPercent(report.pass_rate)} />
               </div>
             </div>
             <div className="detail-stat">
               <div className="detail-stat__label">平均耗时 / P95</div>
               <div className="detail-stat__value" style={{ fontSize: 16 }}>
-                {formatDuration(report.performance.avg_duration_ms)} /{" "}
-                {formatDuration(report.performance.p95_duration_ms)}
+                <MetricValue text={formatDuration(report.performance.avg_duration_ms)} /> /{" "}
+                <MetricValue text={formatDuration(report.performance.p95_duration_ms)} />
               </div>
             </div>
             <div className="detail-stat">
               <div className="detail-stat__label">总成本</div>
               <div className="detail-stat__value" style={{ fontSize: 16 }}>
-                {formatCost(report.performance.total_cost)}
+                <MetricValue text={formatCost(report.performance.total_cost)} />
               </div>
             </div>
           </div>

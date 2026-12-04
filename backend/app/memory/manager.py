@@ -12,6 +12,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import logging
 import uuid
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
@@ -66,6 +68,11 @@ _CONSOLIDATE_PROMPT = (
 
 # 语义去重阈值：向量余弦相似度 >= 该值视为「同一条语义记忆」。
 _DEFAULT_SEMANTIC_THRESHOLD = 0.9
+logger = logging.getLogger(__name__)
+
+
+def _content_hash(content: str) -> str:
+    return hashlib.sha256(content.encode()).hexdigest()
 
 
 def _memory_to_read(memory: MemoryRecord) -> MemoryRecordRead:
@@ -202,22 +209,12 @@ class MemoryManager:
         mtype_value = memory_type.value if memory_type else None
 
         if self._semantic_enabled:
-            await self._ensure_collection()
-            assert self._embedding is not None and self._vector_index is not None
-            query_vector = await self._embedding.aembed_query(query)
-            filters = {"project_id": str(pid)}
-            if mtype_value:
-                filters["memory_type"] = mtype_value
-            results = await self._vector_index.search(query_vector, top_k=limit, filters=filters)
-            async with self._session_factory() as session:
-                repo = MemoryRecordRepository(session)
-                hits = [
-                    _memory_to_read(memory)
-                    for result in results
-                    if (memory := await repo.get_by_memory_id(_to_memory_id(result["id"])))
-                    is not None
-                ]
-            return MemorySearchResult(query=query, memory_type=mtype_value, hits=hits)
+            try:
+                hits = await self._semantic_recall(pid, query, mtype_value, limit)
+                if hits:
+                    return MemorySearchResult(query=query, memory_type=mtype_value, hits=hits)
+            except Exception:
+                logger.warning("记忆向量召回不可用，使用 PG 关键词检索", exc_info=True)
 
         # 关键词模式没有语义能力，用同义词扩展弥补中英跨语言查询；
         # 语义模式保持原查询，避免扩展词稀释向量。
@@ -295,6 +292,68 @@ class MemoryManager:
             self._collection_ensured = True
 
     async def _index(self, memory: MemoryRecord) -> None:
+        """数据库已提交；索引失败保留正文，记录待修复状态。"""
+        if not self._semantic_enabled:
+            return
+        state = "ready"
+        try:
+            await self._write_index(memory)
+        except Exception:
+            state = "pending"
+            logger.warning("记忆已保存，向量索引等待修复：%s", memory.memory_id, exc_info=True)
+        async with self._session_factory() as session:
+            current = await MemoryRecordRepository(session).get_by_memory_id(memory.memory_id)
+            if current and current.content == memory.content:
+                current.metadata_ = {**(current.metadata_ or {}), "_index_state": state}
+                await session.commit()
+
+    async def reindex(self, project_id: str | uuid.UUID, *, batch_size: int = 100) -> int:
+        """显式重建项目索引，供外部依赖恢复后执行；按页读取，不丢弃正文。"""
+        if not self._semantic_enabled:
+            raise ValueError("重建索引需要 embedding 和 vector_index")
+        if batch_size < 1:
+            raise ValueError("batch_size 必须大于 0")
+        pid = _coerce_project_id(project_id)
+        offset = 0
+        total = 0
+        while True:
+            async with self._session_factory() as session:
+                records = await MemoryRecordRepository(session).list_by_project(
+                    pid, limit=batch_size, offset=offset
+                )
+            for memory in records:
+                await self._index(memory)
+                total += 1
+            if len(records) < batch_size:
+                return total
+            offset += batch_size
+
+    async def _semantic_recall(self, pid, query, memory_type, limit):
+        await self._ensure_collection()
+        assert self._embedding is not None and self._vector_index is not None
+        vector = await self._embedding.aembed_query(query)
+        filters = {"project_id": str(pid)}
+        if memory_type:
+            filters["memory_type"] = memory_type
+        results = await self._vector_index.search(vector, top_k=limit * 4, filters=filters)
+        hits = []
+        async with self._session_factory() as session:
+            repo = MemoryRecordRepository(session)
+            for result in results:
+                if result["score"] < 0.35:
+                    continue
+                memory = await repo.get_by_memory_id(_to_memory_id(result["id"]))
+                if (
+                    memory is not None
+                    and memory.project_id == pid
+                    and (not memory_type or memory.memory_type == memory_type)
+                    and result.get("payload", {}).get("content_hash")
+                    == _content_hash(memory.content)
+                ):
+                    hits.append(_memory_to_read(memory))
+        return hits[:limit]
+
+    async def _write_index(self, memory: MemoryRecord) -> None:
         """把一条记忆的向量写入索引（语义模式启用时）。"""
         if not self._semantic_enabled or self._embedding is None or self._vector_index is None:
             return
@@ -308,6 +367,7 @@ class MemoryManager:
                     "payload": {
                         "project_id": str(memory.project_id),
                         "memory_type": memory.memory_type,
+                        "content_hash": _content_hash(memory.content),
                     },
                 }
             ]
@@ -322,16 +382,25 @@ class MemoryManager:
         """语义相似去重：找同项目同类型下语义最相近的一条，相似度达标则返回它。"""
         if not self._semantic_enabled or self._embedding is None or self._vector_index is None:
             return None
-        await self._ensure_collection()
-        query_vector = await self._embedding.aembed_query(content)
-        results = await self._vector_index.search(
-            query_vector,
-            top_k=1,
-            filters={
-                "project_id": str(pid),
-                "memory_type": MemoryType.SEMANTIC.value,
-            },
-        )
+        try:
+            await self._ensure_collection()
+            query_vector = await self._embedding.aembed_query(content)
+            results = await self._vector_index.search(
+                query_vector,
+                top_k=1,
+                filters={"project_id": str(pid), "memory_type": MemoryType.SEMANTIC.value},
+            )
+        except Exception:
+            logger.warning("语义去重不可用，本次使用精确去重", exc_info=True)
+            return None
         if not results or results[0]["score"] < self._semantic_threshold:
             return None
-        return await repo.get_by_memory_id(_to_memory_id(results[0]["id"]))
+        memory = await repo.get_by_memory_id(_to_memory_id(results[0]["id"]))
+        if (
+            memory is not None
+            and memory.project_id == pid
+            and memory.memory_type == MemoryType.SEMANTIC.value
+            and results[0].get("payload", {}).get("content_hash") == _content_hash(memory.content)
+        ):
+            return memory
+        return None

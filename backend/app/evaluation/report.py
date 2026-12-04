@@ -14,6 +14,7 @@ from ..schemas.evaluation_center import (
     RecommendationResult,
     ScenarioSummary,
 )
+from .comparability import SCORING_VERSION, dataset_fingerprint, scoring_fingerprint
 from .metrics import (
     CASE_DIMENSIONS,
     aggregate_case_metrics,
@@ -225,6 +226,11 @@ def build_report(
         agent_kind=task.agent_kind,
         agent_version=task.agent_version,
         agent_model=task.agent_model,
+        dataset_fingerprint=dataset_fingerprint(
+            [result.input_snapshot or {} for result in results]
+        ),
+        scoring_fingerprint=scoring_fingerprint(task),
+        scoring_version=SCORING_VERSION,
         overall_score=overall_score,
         pass_threshold=threshold,
         passed=overall_score >= threshold if overall_score is not None else None,

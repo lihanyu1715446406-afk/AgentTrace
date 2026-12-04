@@ -25,6 +25,13 @@ echarts.use([
 
 export { echarts };
 
+export function areaGradient(color: string) {
+  return new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+    { offset: 0, color: `${color}33` },
+    { offset: 1, color: `${color}00` },
+  ]);
+}
+
 export interface ChartPalette {
   /** 正文 / 图例文字 */
   text: string;

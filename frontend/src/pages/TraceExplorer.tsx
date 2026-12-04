@@ -1,5 +1,6 @@
-import { useMemo, useState } from "react";
-import { Button, Card, Input, Select, Space, Table, Tooltip } from "antd";
+import { useMemo } from "react";
+import { useUrlState } from "../hooks/useUrlState";
+import { Button, Input, Select, Space, Table, Tooltip } from "antd";
 import { CopyOutlined, ReloadOutlined, SearchOutlined } from "@ant-design/icons";
 import { Link, useNavigate } from "react-router-dom";
 import { apiGet } from "../api/client";
@@ -38,10 +39,12 @@ export default function TraceExplorer() {
   const { projectId, apiKey, ready, openSettings } = useProject();
   const { message } = useToast();
   const navigate = useNavigate();
-  const [search, setSearch] = useState("");
-  const [status, setStatus] = useState("all");
+  const { params, update } = useUrlState();
+  const search = params.get("q") ?? "";
+  const requestedStatus = params.get("status") ?? "all";
+  const status = STATUS_OPTIONS.some((item) => item.value === requestedStatus) ? requestedStatus : "all";
 
-  const { data, loading, error, reload } = useAsync<TraceSummary[]>(
+  const { data, loading, refreshing, error, reload } = useAsync<TraceSummary[]>(
     () =>
       apiGet<TraceSummary[]>(
         `/traces?project_id=${encodeURIComponent(projectId)}`,
@@ -140,7 +143,7 @@ export default function TraceExplorer() {
           title="Trace 浏览器"
           description="浏览当前项目最近采集的 Trace 与执行状态。"
         />
-        <Card>
+        <div className="page-canvas">
           <EmptyState
             title="先连接一个项目"
             description="在右上角选择项目并填写 API Key，即可浏览已采集的 Trace。"
@@ -150,14 +153,14 @@ export default function TraceExplorer() {
               </Button>
             }
           />
-        </Card>
+        </div>
       </div>
     );
   }
 
   if (loading && !data) return <LoadingSkeleton preset="table" rows={7} />;
 
-  if (error) {
+  if (error && !data) {
     const hint = error.includes("401")
       ? "API Key 与所选项目不匹配，请在右上角重新配置。"
       : error;
@@ -171,17 +174,18 @@ export default function TraceExplorer() {
 
   return (
     <div>
+      {error && data && <PageError message={error} onRetry={reload} />}
       <PageHeader
         title="Trace 浏览器"
         description="点击任意行进入详情，也可用行尾的复制按钮快速取走 Trace ID。"
         extra={
-          <Button icon={<ReloadOutlined />} loading={loading} onClick={reload}>
+          <Button icon={<ReloadOutlined />} loading={loading || refreshing} onClick={reload}>
             刷新
           </Button>
         }
       />
 
-      <Card>
+      <div className="page-canvas">
         <div className="explorer-toolbar">
           <Input
             allowClear
@@ -189,12 +193,12 @@ export default function TraceExplorer() {
             placeholder="按名称或 Trace ID 搜索"
             className="explorer-toolbar__search"
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => update({ q: e.target.value || undefined })}
           />
           <Select
             style={{ width: 140 }}
             value={status}
-            onChange={setStatus}
+            onChange={(value) => update({ status: value === "all" ? undefined : value })}
             options={STATUS_OPTIONS}
             aria-label="状态筛选"
           />
@@ -234,7 +238,7 @@ export default function TraceExplorer() {
             ),
           }}
         />
-      </Card>
+      </div>
     </div>
   );
 }
