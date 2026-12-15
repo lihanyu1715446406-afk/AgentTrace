@@ -214,6 +214,36 @@ class EvaluationDatasetDetail(BaseModel):
     cases: list[EvaluationCaseRead] = Field(default_factory=list)
 
 
+class _StrictAgentConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+
+class ReactAgentConfig(_StrictAgentConfig):
+    system_prompt: str | None = Field(default=None, max_length=8000)
+
+
+class PlanningAgentConfig(_StrictAgentConfig):
+    max_replan: int = Field(default=3, ge=0, le=5)
+
+
+class MultiAgentConfig(_StrictAgentConfig):
+    pipeline: bool = False
+    reflect: bool = True
+    use_retrieval: bool = True
+    max_reanalyses: int = Field(default=1, ge=0, le=3)
+
+
+def normalize_agent_config(agent_kind: AgentKind, config: dict[str, Any]) -> dict[str, Any]:
+    """Validate and freeze the supported runtime options for the selected Agent."""
+    schemas = {
+        AgentKind.REACT: ReactAgentConfig,
+        AgentKind.PLANNING: PlanningAgentConfig,
+        AgentKind.MULTI_AGENT: MultiAgentConfig,
+    }
+    parsed = schemas[agent_kind](**config)
+    return parsed.model_dump(exclude_none=True)
+
+
 class EvaluationTaskCreate(BaseModel):
     name: str = Field(min_length=1, max_length=255)
     project_id: uuid.UUID
@@ -246,6 +276,7 @@ class EvaluationTaskCreate(BaseModel):
         unknown_tools = set(self.tool_names) - set(KNOWN_TOOL_NAMES)
         if unknown_tools:
             raise ValueError(f"未知工具：{sorted(unknown_tools)}")
+        self.agent_config = normalize_agent_config(self.agent_kind, self.agent_config)
         return self
 
 
@@ -432,6 +463,9 @@ class EvaluationCaseResultRead(BaseModel):
 class FailureReason(BaseModel):
     reason: str
     count: int
+    category: Literal[
+        "execution", "timeout", "tool", "planning", "retrieval", "memory", "quality", "other"
+    ] = "other"
 
 
 class RecommendationResult(BaseModel):
@@ -556,12 +590,25 @@ class DatasetImportResult(BaseModel):
     dataset: EvaluationDatasetRead
 
 
+class AgentConfigField(BaseModel):
+    key: str
+    label: str
+    description: str
+    type: Literal["text", "integer", "boolean"]
+    default: str | int | bool | None = None
+    minimum: int | None = None
+    maximum: int | None = None
+    max_length: int | None = None
+    visible_when: dict[str, Any] | None = None
+
+
 class AgentCatalogItem(BaseModel):
     kind: str
     label: str
     description: str
     default_tools: list[str] = Field(default_factory=list)
     supports_planning: bool = False
+    config_fields: list[AgentConfigField] = Field(default_factory=list)
 
 
 # ---- 兼容 M6 的旧接口，保留在原 schemas/evaluation.py 中；这里只做集中导出 ----

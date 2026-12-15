@@ -124,9 +124,10 @@ def _apply_case_body(
 class EvaluationDatasetService:
     """数据集与用例的业务服务。"""
 
-    def __init__(self, session: AsyncSession) -> None:
+    def __init__(self, session: AsyncSession, project_id: uuid.UUID | None = None) -> None:
         self._session = session
-        self._repo = EvaluationDatasetRepository(session)
+        self._project_id = project_id
+        self._repo = EvaluationDatasetRepository(session, project_id)
 
     async def list_datasets(self) -> list[EvaluationDatasetRead]:
         datasets = await self._repo.list_datasets()
@@ -150,6 +151,7 @@ class EvaluationDatasetService:
             raise BusinessValidationError(f"数据集名称已存在：{body.name}")
         dataset = EvaluationDataset(
             dataset_id=f"ds-{uuid.uuid4().hex[:12]}",
+            project_id=self._project_id,
             name=body.name,
             description=body.description,
         )
@@ -209,6 +211,8 @@ class EvaluationDatasetService:
     async def update_case(
         self, dataset_id: str, case_id: str, body: EvaluationCaseUpdate
     ) -> EvaluationCaseRead:
+        if await self._repo.get(dataset_id) is None:
+            raise NotFoundError(f"评测数据集不存在：{dataset_id}")
         case = await self._repo.get_case(dataset_id, case_id)
         if case is None:
             raise NotFoundError(f"用例不存在：{dataset_id}/{case_id}")
@@ -218,6 +222,8 @@ class EvaluationDatasetService:
         return _case_read(case)
 
     async def delete_case(self, dataset_id: str, case_id: str) -> None:
+        if await self._repo.get(dataset_id) is None:
+            raise NotFoundError(f"评测数据集不存在：{dataset_id}")
         case = await self._repo.get_case(dataset_id, case_id)
         if case is None:
             raise NotFoundError(f"用例不存在：{dataset_id}/{case_id}")
@@ -226,21 +232,27 @@ class EvaluationDatasetService:
 
     async def seed_standard(self) -> EvaluationDatasetRead:
         """幂等导入标准评测集（只建数据集/用例，不生成任何评测结果）。"""
-        dataset = await self._repo.get(STANDARD_DATASET_ID)
+        scoped_id = (
+            f"{STANDARD_DATASET_ID}-{self._project_id.hex}"
+            if self._project_id is not None
+            else STANDARD_DATASET_ID
+        )
+        dataset = await self._repo.get(scoped_id)
         if dataset is None:
             dataset = EvaluationDataset(
-                dataset_id=STANDARD_DATASET_ID,
+                dataset_id=scoped_id,
+                project_id=self._project_id,
                 name=STANDARD_DATASET_NAME,
                 description=STANDARD_DATASET_DESCRIPTION,
             )
             await self._repo.add(dataset)
         for raw in STANDARD_EVAL_CASES:
             body = EvaluationCaseCreate(**raw)
-            case = await self._repo.get_case(STANDARD_DATASET_ID, body.case_id or "")
+            case = await self._repo.get_case(scoped_id, body.case_id or "")
             if case is None:
                 case = EvaluationCase(
                     case_id=body.case_id or f"case-{uuid.uuid4().hex[:12]}",
-                    dataset_id=STANDARD_DATASET_ID,
+                    dataset_id=scoped_id,
                     query=body.query,
                     scenario_type=str(body.scenario_type),
                     enabled=body.enabled,
@@ -251,7 +263,7 @@ class EvaluationDatasetService:
                 _apply_case_body(case, body)
         await self._session.commit()
         await self._session.refresh(dataset)
-        return _dataset_read(dataset, await self._repo.count_cases(STANDARD_DATASET_ID))
+        return _dataset_read(dataset, await self._repo.count_cases(scoped_id))
 
     async def import_cases(
         self, dataset_id: str, request: DatasetImportRequest

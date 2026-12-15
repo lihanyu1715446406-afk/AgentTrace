@@ -99,6 +99,8 @@ Planning 支持基于工具 schema 的计划生成、前序步骤结果引用及
 在既有 Trace/诊断/RAG/Memory 能力上新增的独立评测系统：
 
 - **数据集管理**：数据集/用例 CRUD，正常/异常/边界场景，JSON/CSV 导入导出，一键导入标准评测集。
+- **被测 Agent 参数**：创建任务时按类型配置 ReAct 系统提示词、Planning 重规划次数、Multi-Agent 完整诊断流程及 Reflection/检索参数；服务端严格校验字段与范围，任务详情保留配置快照。
+- **项目隔离**：评测管理接口要求项目 API Key 和 `project_id`；数据集、任务、统计与导出按项目隔离。
 - **异步批量评测**：选择 Agent（ReAct / Planning / Multi-Agent）、版本、模型、工具与权重；支持启动/暂停/恢复/取消、进度跟踪。
 - **七维评分**：任务完成、工具调用、规划推理、RAG、记忆、性能与成本、稳定性；缺失证据标记 N/A 并重新归一化，绝不当 0 分。
 - **RAG/Memory 真实评测**：标准集含 15 条知识库/记忆用例；知识检索优先向量，embedding 不可用时回落到真实知识文档的关键词检索；Memory 使用真实记忆记录（关键词模式支持中英同义词扩展）。ReAct 运行中 RAG/Memory 已实际参与评分。
@@ -111,7 +113,8 @@ Planning 支持基于工具 schema 的计划生成、前序步骤结果引用及
 
 ```bash
 # 后端启动后，导入标准评测集（幂等）
-curl -X POST http://localhost:8000/evaluation/datasets/seed-standard
+curl -X POST -H "X-API-Key: $AGENTTRACE_API_KEY" \
+  "http://localhost:8000/evaluation/datasets/seed-standard?project_id=$AGENTTRACE_PROJECT_ID"
 
 # 打开 http://localhost:5173/evaluation
 # 右上角连接 demo-project / agt_demo_key
@@ -181,7 +184,8 @@ uv run python scripts/seed_demo_data.py
 uv run python -m uvicorn backend.app.main:app --reload
 
 # 7. 导入标准评测集（后端启动后，另开终端；幂等）
-curl -X POST http://localhost:8000/evaluation/datasets/seed-standard
+curl -X POST -H "X-API-Key: $AGENTTRACE_API_KEY" \
+  "http://localhost:8000/evaluation/datasets/seed-standard?project_id=$AGENTTRACE_PROJECT_ID"
 
 # 8. 启动前端 Dashboard（另开终端）
 cd frontend && npm install && npm run dev
@@ -311,18 +315,18 @@ docker compose up -d --build
 | POST | `/diagnose` | `X-API-Key` | 项目范围 AI 诊断；需查询参数 `project_id` |
 | GET | `/knowledge` | 无 | 列出知识库文档 |
 | GET | `/evaluation/dataset` | 无 | 兼容 M6：内存标准集与指标 |
-| GET | `/evaluation/dashboard` | 无 | Evaluation Center 总览 |
-| GET/POST | `/evaluation/datasets` | 无 | 数据集列表 / 创建 |
-| POST | `/evaluation/datasets/seed-standard` | 无 | 幂等导入标准评测集 |
-| GET/POST | `/evaluation/datasets/{id}/cases` | 无 | 用例列表 / 新增 |
-| POST | `/evaluation/datasets/{id}/import` | 无 | JSON/CSV 导入用例 |
-| GET | `/evaluation/datasets/{id}/export` | 无 | JSON/CSV 导出用例 |
-| POST | `/evaluation/tasks` | 无 | 创建评测任务 |
-| POST | `/evaluation/tasks/{id}/start` | 无 | 启动/暂停/恢复/取消 |
-| GET | `/evaluation/tasks/{id}/report` | 无 | 评测报告 |
-| GET | `/evaluation/tasks/{id}/export` | 无 | 下载 Markdown 评测报告 |
-| GET | `/evaluation/comparison` | 无 | 版本对比（同数据集/同权重才可比） |
-| GET | `/evaluation/trend` | 无 | 历史综合分/耗时/成本趋势 |
+| GET | `/evaluation/dashboard` | `X-API-Key` + `project_id` | Evaluation Center 总览 |
+| GET/POST | `/evaluation/datasets` | `X-API-Key` + `project_id` | 数据集列表 / 创建 |
+| POST | `/evaluation/datasets/seed-standard` | `X-API-Key` + `project_id` | 幂等导入标准评测集 |
+| GET/POST | `/evaluation/datasets/{id}/cases` | `X-API-Key` + `project_id` | 用例列表 / 新增 |
+| POST | `/evaluation/datasets/{id}/import` | `X-API-Key` + `project_id` | JSON/CSV 导入用例 |
+| GET | `/evaluation/datasets/{id}/export` | `X-API-Key` + `project_id` | JSON/CSV 导出用例 |
+| POST | `/evaluation/tasks` | `X-API-Key` + `project_id` | 创建评测任务 |
+| POST | `/evaluation/tasks/{id}/start` | `X-API-Key` + `project_id` | 启动/暂停/恢复/取消 |
+| GET | `/evaluation/tasks/{id}/report` | `X-API-Key` + `project_id` | 评测报告 |
+| GET | `/evaluation/tasks/{id}/export` | `X-API-Key` + `project_id` | 下载 Markdown 评测报告 |
+| GET | `/evaluation/comparison` | `X-API-Key` + `project_id` | 版本对比（同数据集/同权重才可比） |
+| GET | `/evaluation/trend` | `X-API-Key` + `project_id` | 历史综合分/耗时/成本趋势 |
 
 > `POST /projects` 返回的一次性明文 API Key 用于 SDK 上报、`/traces` 查询与 `/diagnose` 诊断；服务端只存哈希。
 
@@ -385,6 +389,13 @@ uv run pre-commit run --all-files        # 提交前检查
 
 Evaluation Center 详细测试报告：[docs/14-Evaluation-Center/TEST_REPORT.md](docs/14-Evaluation-Center/TEST_REPORT.md)。
 
+### 本次配置与隔离改动的验证（2026-12-15）
+
+- Ruff、后端 MyPy、前端 TypeScript 和生产构建通过；配置目录、参数校验及运行时参数传递的 4 项回归测试通过。
+- 上表的 162 项测试结果为历史全量结果。本次数据库集成测试因本机 PostgreSQL 拒绝连接未完成；未运行真实模型评测。
+- 升级前执行 `uv run alembic upgrade head`，应用数据集项目归属迁移。仅关联一个项目的旧数据集自动归属该项目；多项目共用或未关联的数据集需管理员确认后迁移。
+- 当前支持手动配置后创建并启动评测；尚未实现根据诊断建议自动修改配置、自动部署或回滚。
+
 ### 架构消融评测
 
 对固定工作流、ReAct、Planning、Multi-Agent、RAG/Memory 管线、Reflection 管线进行交错重复评测，记录配对指标差值、Token、成本、延迟、适用样本数及输入/实现指纹。
@@ -397,7 +408,7 @@ uv run python scripts/eval_ablation.py --project demo-project --tags smoke --lim
 uv run python scripts/eval_ablation.py --project demo-project --tags smoke --limit 4 --repeats 3 --seed 42 --execute --output-dir artifacts/ablation/run-001
 ```
 
-测试使用隔离的 `agenttrace_test` PostgreSQL 数据库。生产前端构建仍有 Ant Design / ECharts vendor chunk 体积提示；评测后台任务仍为单进程执行，服务重启不支持从上次用例续跑。
+评测中心 API 使用 `X-API-Key` 和 `project_id` 做项目鉴权与数据隔离；标准评测集按项目独立复制。失败原因报告保留原始文本，并增加稳定的原因分类。测试使用隔离的 `agenttrace_test` PostgreSQL 数据库。评测后台任务仍为单进程执行，服务重启会标记中断，重新启动时从头运行。
 
 ## 环境变量
 

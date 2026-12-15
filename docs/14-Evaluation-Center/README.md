@@ -321,7 +321,7 @@ CI 冒烟门禁（`scripts/eval_ci.py --tags smoke --min-pass-rate 0.6`）会输
 
 - **进程内 runner**：单进程、顺序执行；适合当前项目规模。生产可替换为 Celery/Redis/RQ，接口保持不变。
 - **暂停粒度**：用例之间生效；长 LLM 调用不会立即中断。取消会直接取消 asyncio 任务。
-- **无评测 API 鉴权**：评测中心接口目前未接项目 API Key；生产部署应加登录/鉴权与项目隔离。
+- **评测 API 鉴权与项目隔离**：数据集和任务 API 使用 `X-API-Key` + `project_id`；数据集按项目隔离，任务与趋势、Dashboard 查询也限制在当前项目。旧共享数据集如果关联多个项目，不会自动归属，需要复制到项目数据集。
 - **RAG/Memory 依赖真实数据**：标准集已有 15 条 RAG/Memory 用例；知识库需真实文档，记忆需 `scripts/seed_eval_memory.py`。embedding 不可用时知识检索回落关键词检索，Memory 评测使用关键词召回；恢复 embedding 服务后可切回语义检索。
 - **CI 成本**：真实评测默认只跑 `smoke` 子集（11 条）并设置 `--min-pass-rate`；完整 65 条建议手动触发或夜间执行，避免 PR 上产生高额 LLM 费用。
 - **价格估算**：成本按可配置的 `EVALUATION_INPUT_PRICE_PER_MTOK` / `EVALUATION_OUTPUT_PRICE_PER_MTOK` 估算，未知模型沿用同一价格并标注为估算值。

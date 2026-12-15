@@ -19,6 +19,7 @@ from ..schemas.evaluation_center import (
     AGENT_LABELS,
     DEFAULT_TOOL_NAMES,
     AgentCatalogItem,
+    AgentConfigField,
     AgentKind,
     ComparisonResponse,
     ComparisonRun,
@@ -45,16 +46,29 @@ def _read(task: EvaluationTask) -> EvaluationTaskRead:
 class EvaluationTaskService:
     """任务编排；真正的执行委托给 ``EvaluationRunner``。"""
 
-    def __init__(self, session: AsyncSession, runner: EvaluationRunner) -> None:
+    def __init__(
+        self,
+        session: AsyncSession,
+        runner: EvaluationRunner,
+        project_id: uuid.UUID | None = None,
+    ) -> None:
         self._session = session
         self._runner = runner
-        self._repo = EvaluationTaskRepository(session)
-        self._datasets = EvaluationDatasetRepository(session)
+        self._project_id = project_id
+        self._repo = EvaluationTaskRepository(session, project_id)
+        self._datasets = EvaluationDatasetRepository(session, project_id)
 
     async def create(self, body: EvaluationTaskCreate) -> EvaluationTaskRead:
+        project_id = self._project_id or body.project_id
+        if self._project_id is not None and body.project_id != self._project_id:
+            raise BusinessValidationError("评测项目与当前 API Key 项目不匹配")
         dataset = await self._datasets.get(body.dataset_id)
         if dataset is None:
             raise NotFoundError(f"评测数据集不存在：{body.dataset_id}")
+        if dataset.project_id is not None and dataset.project_id != project_id:
+            raise NotFoundError(f"评测数据集不存在：{body.dataset_id}")
+        if dataset.project_id is None:
+            dataset.project_id = project_id
         case_count = await self._datasets.count_cases(body.dataset_id, enabled_only=True)
         if case_count == 0:
             raise BusinessValidationError("数据集没有启用的测试用例")
@@ -64,7 +78,7 @@ class EvaluationTaskService:
         settings = get_settings()
         task = EvaluationTask(
             task_id=f"evt-{uuid.uuid4().hex[:20]}",
-            project_id=body.project_id,
+            project_id=project_id,
             name=body.name,
             dataset_id=body.dataset_id,
             agent_kind=str(body.agent_kind),
@@ -358,6 +372,15 @@ class EvaluationTaskService:
                 description="单 Agent ReAct 循环，自主选择只读工具；不产出结构化计划。",
                 default_tools=list(DEFAULT_TOOL_NAMES),
                 supports_planning=False,
+                config_fields=[
+                    AgentConfigField(
+                        key="system_prompt",
+                        label="系统提示词",
+                        description="留空时使用 AgentTrace 内置诊断提示词。",
+                        type="text",
+                        max_length=8000,
+                    )
+                ],
             ),
             AgentCatalogItem(
                 kind=AgentKind.PLANNING.value,
@@ -365,6 +388,17 @@ class EvaluationTaskService:
                 description="意图分析 → 计划生成 → 按步骤执行 → 有限重规划。",
                 default_tools=list(DEFAULT_TOOL_NAMES),
                 supports_planning=True,
+                config_fields=[
+                    AgentConfigField(
+                        key="max_replan",
+                        label="最大重规划次数",
+                        description="执行步骤失败后，PlanningAgent 最多重新生成计划的次数。",
+                        type="integer",
+                        default=3,
+                        minimum=0,
+                        maximum=5,
+                    )
+                ],
             ),
             AgentCatalogItem(
                 kind=AgentKind.MULTI_AGENT.value,
@@ -372,6 +406,43 @@ class EvaluationTaskService:
                 description="Supervisor 调度 trace/error/cost 专业 Agent 并行分析后汇总。",
                 default_tools=list(DEFAULT_TOOL_NAMES),
                 supports_planning=True,
+                config_fields=[
+                    AgentConfigField(
+                        key="pipeline",
+                        label="使用完整诊断流程",
+                        description=(
+                            "启用 DiagnosisService，包括 RAG、Memory、Reflection 与有限重分析。"
+                        ),
+                        type="boolean",
+                        default=False,
+                    ),
+                    AgentConfigField(
+                        key="reflect",
+                        label="证据复核",
+                        description="在分析后检查结论是否有证据支持。",
+                        type="boolean",
+                        default=True,
+                        visible_when={"pipeline": True},
+                    ),
+                    AgentConfigField(
+                        key="use_retrieval",
+                        label="检索知识与历史记忆",
+                        description="诊断开始时检索项目知识库和历史记忆。",
+                        type="boolean",
+                        default=True,
+                        visible_when={"pipeline": True},
+                    ),
+                    AgentConfigField(
+                        key="max_reanalyses",
+                        label="最大重分析次数",
+                        description="根据 Reflection 反馈重新取证和分析的次数。",
+                        type="integer",
+                        default=1,
+                        minimum=0,
+                        maximum=3,
+                        visible_when={"pipeline": True},
+                    ),
+                ],
             ),
         ]
 

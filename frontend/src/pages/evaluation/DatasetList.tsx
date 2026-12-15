@@ -20,7 +20,7 @@ import { useAsync } from "../../hooks/useAsync";
 import {
   createDataset,
   deleteDataset,
-  exportDatasetUrl,
+  exportDataset,
   listDatasets,
   seedStandardDataset,
 } from "../../api/evaluation";
@@ -135,7 +135,7 @@ export default function EvaluationDatasetList() {
             type="link"
             icon={<DownloadOutlined />}
             onClick={() =>
-              window.open(exportDatasetUrl(record.dataset_id, "json"), "_blank")
+              void exportDataset(record.dataset_id, "json")
             }
           >
             JSON
@@ -145,7 +145,7 @@ export default function EvaluationDatasetList() {
             type="link"
             icon={<DownloadOutlined />}
             onClick={() =>
-              window.open(exportDatasetUrl(record.dataset_id, "csv"), "_blank")
+              void exportDataset(record.dataset_id, "csv")
             }
           >
             CSV

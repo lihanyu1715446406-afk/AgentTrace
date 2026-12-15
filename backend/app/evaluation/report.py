@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from statistics import mean, pstdev
+from typing import Literal
 
 from ..schemas.evaluation_center import (
     DIMENSION_LABELS,
@@ -41,6 +42,27 @@ def _result_payload(result) -> dict:
         "failure_reasons": result.failure_reasons or [],
         "error_message": result.error_message,
     }
+
+
+def _failure_category(
+    reason: str,
+) -> Literal["execution", "timeout", "tool", "planning", "retrieval", "memory", "quality", "other"]:
+    text = reason.lower()
+    if "超时" in reason or "timeout" in text:
+        return "timeout"
+    if any(token in reason for token in ("执行失败", "服务重启", "任务已取消")):
+        return "execution"
+    if any(token in reason for token in ("工具", "tool_")):
+        return "tool"
+    if any(token in reason for token in ("计划", "规划", "重规划")):
+        return "planning"
+    if any(token in reason for token in ("检索", "RAG", "知识库", "来源")):
+        return "retrieval"
+    if "记忆" in reason or "memory_" in text:
+        return "memory"
+    if any(token in reason for token in ("事实", "答案", "正确", "完整", "维度未达标")):
+        return "quality"
+    return "other"
 
 
 def _performance_summary(results: list[dict]) -> PerformanceSummary:
@@ -208,7 +230,7 @@ def build_report(
         for reason in result.failure_reasons or []:
             reason_counts[str(reason)] = reason_counts.get(str(reason), 0) + 1
     failure_reasons = [
-        FailureReason(reason=reason, count=count)
+        FailureReason(reason=reason, count=count, category=_failure_category(reason))
         for reason, count in sorted(reason_counts.items(), key=lambda item: item[1], reverse=True)[
             :8
         ]
@@ -339,7 +361,8 @@ def report_summary_for_llm(report: EvaluationReport) -> dict:
             for key, dim in report.dimensions.items()
         },
         "failure_reasons": [
-            {"reason": item.reason, "count": item.count} for item in report.failure_reasons
+            {"reason": item.reason, "count": item.count, "category": item.category}
+            for item in report.failure_reasons
         ],
         "performance": report.performance.model_dump(),
     }

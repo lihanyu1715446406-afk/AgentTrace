@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import uuid
+
 from sqlalchemy import func, select
 
 from ..models import EvaluationCase, EvaluationDataset
@@ -11,22 +13,29 @@ from .base import BaseRepository
 class EvaluationDatasetRepository(BaseRepository):
     """数据集与用例的 CRUD；事务提交由 Service 层负责。"""
 
+    def __init__(self, session, project_id: uuid.UUID | None = None) -> None:
+        super().__init__(session)
+        self.project_id = project_id
+
     async def list_datasets(self) -> list[EvaluationDataset]:
-        result = await self.session.execute(
-            select(EvaluationDataset).order_by(EvaluationDataset.created_at.desc())
-        )
+        stmt = select(EvaluationDataset).order_by(EvaluationDataset.created_at.desc())
+        if self.project_id is not None:
+            stmt = stmt.where(EvaluationDataset.project_id == self.project_id)
+        result = await self.session.execute(stmt)
         return list(result.scalars().all())
 
     async def get(self, dataset_id: str) -> EvaluationDataset | None:
-        result = await self.session.execute(
-            select(EvaluationDataset).where(EvaluationDataset.dataset_id == dataset_id)
-        )
+        stmt = select(EvaluationDataset).where(EvaluationDataset.dataset_id == dataset_id)
+        if self.project_id is not None:
+            stmt = stmt.where(EvaluationDataset.project_id == self.project_id)
+        result = await self.session.execute(stmt)
         return result.scalar_one_or_none()
 
     async def get_by_name(self, name: str) -> EvaluationDataset | None:
-        result = await self.session.execute(
-            select(EvaluationDataset).where(EvaluationDataset.name == name)
-        )
+        stmt = select(EvaluationDataset).where(EvaluationDataset.name == name)
+        if self.project_id is not None:
+            stmt = stmt.where(EvaluationDataset.project_id == self.project_id)
+        result = await self.session.execute(stmt)
         return result.scalar_one_or_none()
 
     async def add(self, dataset: EvaluationDataset) -> EvaluationDataset:

@@ -160,7 +160,8 @@ def render_markdown_report(
     failure_reasons = report.get("failure_reasons") or []
     if failure_reasons:
         for item in failure_reasons:
-            lines.append(f"- {item.get('reason')}（{item.get('count')} 次）")
+            category = item.get("category", "other")
+            lines.append(f"- [{category}] {item.get('reason')}（{item.get('count')} 次）")
     else:
         lines.append("- 无")
 

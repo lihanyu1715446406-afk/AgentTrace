@@ -5,7 +5,14 @@
 >
 > OpenAPI：`http://localhost:8000/docs`
 
-> **鉴权说明**：Evaluation Center 接口目前不校验 `X-API-Key`，但创建任务必须传 `project_id`，评测执行会以该项目写入真实 Trace。生产部署应在外层加登录/权限与项目隔离。
+所有 Evaluation Center 管理接口都要求 `X-API-Key` 和匹配的 `project_id` 查询参数。数据集、任务、趋势、Dashboard 和导出结果都会按项目隔离。兼容 M6 的静态 `GET /evaluation/dataset` 不返回项目数据，因此保留匿名访问。
+
+创建和导入的数据集归当前项目所有；`seed-standard` 会为当前项目创建独立的标准集副本。迁移时，若旧数据集只被一个项目的任务使用，会自动归属该项目；被多个项目共享或未关联任务的旧数据集保持未归属，需要由管理员迁移或复制后再通过 API 管理。CI 脚本创建的临时数据集会在任务绑定时归属该项目。
+
+```bash
+curl -H "X-API-Key: $AGENTTRACE_API_KEY" \
+  "http://localhost:8000/evaluation/datasets?project_id=$AGENTTRACE_PROJECT_ID"
+```
 
 ---
 
@@ -13,7 +20,6 @@
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/evaluation/agents` | 可评测 Agent 目录 |
 | GET | `/evaluation/dashboard` | 总览计数 + 最近任务 |
 | GET | `/evaluation/datasets` | 数据集列表 |
 | POST | `/evaluation/datasets` | 创建数据集 |
@@ -27,6 +33,7 @@
 | DELETE | `/evaluation/datasets/{dataset_id}/cases/{case_id}` | 删除用例 |
 | POST | `/evaluation/datasets/{dataset_id}/import` | JSON/CSV 导入 |
 | GET | `/evaluation/datasets/{dataset_id}/export?format=json\|csv` | 导出 |
+| GET | `/evaluation/agents` | 可评测 Agent 目录及可配置参数 |
 | POST | `/evaluation/tasks` | 创建评测任务 |
 | GET | `/evaluation/tasks` | 任务列表（筛选/分页） |
 | GET | `/evaluation/tasks/{task_id}` | 任务详情（含报告） |
@@ -45,9 +52,24 @@
 
 ---
 
-## 2. 数据集
+## 2. 被测 Agent 配置
 
-### 2.1 列表
+`GET /evaluation/agents` 返回每种 Agent 支持的配置字段，前端据此生成任务表单；服务端会根据 `agent_kind` 校验 `agent_config`，未知字段、错误类型和越界数值会在创建任务时被拒绝。
+
+```json
+{
+  "agent_kind": "planning",
+  "agent_config": {"max_replan": 2}
+}
+```
+
+当前参数范围：ReAct 可覆盖系统提示词（最多 8000 字符）；Planning 可设置 `max_replan`（0–5）；Multi-Agent 可启用完整诊断管线，并设置 Reflection、知识/记忆检索和最大重分析次数（0–3）。检索只使用任务中已选择且可用的工具，重分析次数还受服务端上限约束。配置会保存在任务快照中，Task Detail 可查看实际运行配置。
+
+---
+
+## 3. 数据集
+
+### 3.1 列表
 
 ```bash
 curl http://localhost:8000/evaluation/datasets
@@ -66,7 +88,7 @@ curl http://localhost:8000/evaluation/datasets
 ]
 ```
 
-### 2.2 创建
+### 3.2 创建
 
 ```bash
 curl -X POST http://localhost:8000/evaluation/datasets \
@@ -74,7 +96,7 @@ curl -X POST http://localhost:8000/evaluation/datasets \
   -d '{"name":"登录链路回归集","description":"覆盖登录成功/失败/边界"}'
 ```
 
-### 2.3 一键导入标准集
+### 3.3 一键导入标准集
 
 幂等：已存在 `ds-standard` 时更新用例，不生成任何评测结果。
 
@@ -82,7 +104,7 @@ curl -X POST http://localhost:8000/evaluation/datasets \
 curl -X POST http://localhost:8000/evaluation/datasets/seed-standard
 ```
 
-### 2.4 用例 CRUD
+### 3.4 用例 CRUD
 
 ```bash
 curl -X POST http://localhost:8000/evaluation/datasets/ds-standard/cases \
@@ -112,7 +134,7 @@ curl -X POST http://localhost:8000/evaluation/datasets/ds-standard/cases \
 - `dimension_tags` → 用例重点维度
 - `scenario_type`：`normal` / `abnormal` / `boundary`
 
-### 2.5 导入 / 导出
+### 3.5 导入 / 导出
 
 ```bash
 # JSON 导入（upsert）
@@ -139,7 +161,7 @@ CSV 列表字段用 `|` 分隔，也接受 JSON 数组；`expected_tool_args` �
 
 ---
 
-## 3. 评测任务
+## 4. 评测任务
 
 ### 3.1 创建
 
@@ -309,7 +331,7 @@ curl http://localhost:8000/evaluation/dashboard
 
 ---
 
-## 4. 错误约定
+## 5. 错误约定
 
 | 状态码 | 场景 | 响应 |
 |---|---|---|
@@ -321,6 +343,6 @@ curl http://localhost:8000/evaluation/dashboard
 
 ---
 
-## 5. 兼容接口
+## 6. 兼容接口
 
 `GET /evaluation/dataset` 仍返回 M6 内存版 `STANDARD_DATASET` 与旧指标说明，旧脚本/旧页面不受影响；Evaluation Center 使用新的 `/datasets` 系列接口。

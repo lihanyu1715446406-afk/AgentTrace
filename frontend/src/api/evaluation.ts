@@ -1,6 +1,6 @@
 // Evaluation Center API 封装。
 
-import { apiDelete, apiGet, apiPatch, apiPost, apiUrl } from "./client";
+import { apiDelete, apiDownload, apiGet, apiPatch, apiPost } from "./client";
 import type {
   AgentCatalogItem,
   ComparisonResponse,
@@ -91,9 +91,10 @@ export function importCases(
   );
 }
 
-export function exportDatasetUrl(datasetId: string, format: "json" | "csv"): string {
-  return apiUrl(
-    `/evaluation/datasets/${encodeURIComponent(datasetId)}/export?format=${format}`
+export function exportDataset(datasetId: string, format: "json" | "csv"): Promise<void> {
+  return apiDownload(
+    `/evaluation/datasets/${encodeURIComponent(datasetId)}/export?format=${format}`,
+    `${datasetId}.${format}`
   );
 }
 
@@ -154,8 +155,11 @@ export function getTaskReport(taskId: string): Promise<EvaluationReport> {
 }
 
 /** Markdown 报告下载地址（交给浏览器直接下载，携带 Content-Disposition）。 */
-export function exportTaskReportUrl(taskId: string): string {
-  return apiUrl(`/evaluation/tasks/${encodeURIComponent(taskId)}/export`);
+export function exportTaskReport(taskId: string): Promise<void> {
+  return apiDownload(
+    `/evaluation/tasks/${encodeURIComponent(taskId)}/export`,
+    `${taskId}-report.md`
+  );
 }
 
 export function getComparison(taskIds: string[]): Promise<ComparisonResponse> {

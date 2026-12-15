@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+import uuid
+
 from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -33,7 +35,7 @@ from ...schemas.evaluation_center import (
 )
 from ...services.evaluation_dataset_service import EvaluationDatasetService
 from ...services.evaluation_task_service import EvaluationTaskService
-from ..dependencies import get_evaluation_runner
+from ..dependencies import authenticate_project, get_evaluation_runner
 
 router = APIRouter(prefix="/evaluation", tags=["evaluation"])
 
@@ -46,12 +48,14 @@ _METRICS = {
 }
 
 
-def _dataset_service(db: AsyncSession) -> EvaluationDatasetService:
-    return EvaluationDatasetService(db)
+def _dataset_service(db: AsyncSession, project_id: uuid.UUID) -> EvaluationDatasetService:
+    return EvaluationDatasetService(db, project_id)
 
 
-def _task_service(db: AsyncSession, runner: EvaluationRunner) -> EvaluationTaskService:
-    return EvaluationTaskService(db, runner)
+def _task_service(
+    db: AsyncSession, runner: EvaluationRunner, project_id: uuid.UUID
+) -> EvaluationTaskService:
+    return EvaluationTaskService(db, runner, project_id)
 
 
 @router.get("/dataset", response_model=EvaluationDataset)
@@ -63,70 +67,85 @@ async def get_legacy_dataset() -> EvaluationDataset:
 # ---- 元信息 ----
 @router.get("/agents", response_model=list[AgentCatalogItem])
 async def list_agents(
+    project_id: uuid.UUID = Depends(authenticate_project),
     db: AsyncSession = Depends(get_db),
     runner: EvaluationRunner = Depends(get_evaluation_runner),
 ) -> list[AgentCatalogItem]:
-    return _task_service(db, runner).agent_catalog()
+    return _task_service(db, runner, project_id).agent_catalog()
 
 
 @router.get("/dashboard", response_model=DashboardSummary)
 async def get_dashboard(
+    project_id: uuid.UUID = Depends(authenticate_project),
     db: AsyncSession = Depends(get_db),
     runner: EvaluationRunner = Depends(get_evaluation_runner),
 ) -> DashboardSummary:
-    return await _task_service(db, runner).dashboard()
+    return await _task_service(db, runner, project_id).dashboard()
 
 
 # ---- 数据集 ----
 @router.get("/datasets", response_model=list[EvaluationDatasetRead])
 async def list_datasets(
+    project_id: uuid.UUID = Depends(authenticate_project),
     db: AsyncSession = Depends(get_db),
 ) -> list[EvaluationDatasetRead]:
-    return await _dataset_service(db).list_datasets()
+    return await _dataset_service(db, project_id).list_datasets()
 
 
 @router.post("/datasets", response_model=EvaluationDatasetRead, status_code=status.HTTP_201_CREATED)
 async def create_dataset(
-    body: EvaluationDatasetCreate, db: AsyncSession = Depends(get_db)
+    body: EvaluationDatasetCreate,
+    project_id: uuid.UUID = Depends(authenticate_project),
+    db: AsyncSession = Depends(get_db),
 ) -> EvaluationDatasetRead:
-    return await _dataset_service(db).create(body)
+    return await _dataset_service(db, project_id).create(body)
 
 
 @router.post("/datasets/seed-standard", response_model=EvaluationDatasetRead)
 async def seed_standard_dataset(
+    project_id: uuid.UUID = Depends(authenticate_project),
     db: AsyncSession = Depends(get_db),
 ) -> EvaluationDatasetRead:
     """幂等导入标准评测集（只创建数据集/用例，不生成评测结果）。"""
-    return await _dataset_service(db).seed_standard()
+    return await _dataset_service(db, project_id).seed_standard()
 
 
 @router.get("/datasets/{dataset_id}", response_model=EvaluationDatasetDetail)
 async def get_dataset(
-    dataset_id: str, db: AsyncSession = Depends(get_db)
+    dataset_id: str,
+    project_id: uuid.UUID = Depends(authenticate_project),
+    db: AsyncSession = Depends(get_db),
 ) -> EvaluationDatasetDetail:
-    return await _dataset_service(db).get(dataset_id)
+    return await _dataset_service(db, project_id).get(dataset_id)
 
 
 @router.patch("/datasets/{dataset_id}", response_model=EvaluationDatasetRead)
 async def update_dataset(
     dataset_id: str,
     body: EvaluationDatasetUpdate,
+    project_id: uuid.UUID = Depends(authenticate_project),
     db: AsyncSession = Depends(get_db),
 ) -> EvaluationDatasetRead:
-    return await _dataset_service(db).update(dataset_id, body)
+    return await _dataset_service(db, project_id).update(dataset_id, body)
 
 
 @router.delete("/datasets/{dataset_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_dataset(dataset_id: str, db: AsyncSession = Depends(get_db)) -> Response:
-    await _dataset_service(db).delete(dataset_id)
+async def delete_dataset(
+    dataset_id: str,
+    project_id: uuid.UUID = Depends(authenticate_project),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    await _dataset_service(db, project_id).delete(dataset_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("/datasets/{dataset_id}/cases", response_model=list[EvaluationCaseRead])
 async def list_cases(
-    dataset_id: str, db: AsyncSession = Depends(get_db)
+    dataset_id: str,
+    project_id: uuid.UUID = Depends(authenticate_project),
+    db: AsyncSession = Depends(get_db),
 ) -> list[EvaluationCaseRead]:
-    return await _dataset_service(db).list_cases(dataset_id)
+    return await _dataset_service(db, project_id).list_cases(dataset_id)
 
 
 @router.post(
@@ -137,9 +156,10 @@ async def list_cases(
 async def create_case(
     dataset_id: str,
     body: EvaluationCaseCreate,
+    project_id: uuid.UUID = Depends(authenticate_project),
     db: AsyncSession = Depends(get_db),
 ) -> EvaluationCaseRead:
-    return await _dataset_service(db).add_case(dataset_id, body)
+    return await _dataset_service(db, project_id).add_case(dataset_id, body)
 
 
 @router.patch("/datasets/{dataset_id}/cases/{case_id}", response_model=EvaluationCaseRead)
@@ -147,9 +167,10 @@ async def update_case(
     dataset_id: str,
     case_id: str,
     body: EvaluationCaseUpdate,
+    project_id: uuid.UUID = Depends(authenticate_project),
     db: AsyncSession = Depends(get_db),
 ) -> EvaluationCaseRead:
-    return await _dataset_service(db).update_case(dataset_id, case_id, body)
+    return await _dataset_service(db, project_id).update_case(dataset_id, case_id, body)
 
 
 @router.delete(
@@ -157,9 +178,12 @@ async def update_case(
     status_code=status.HTTP_204_NO_CONTENT,
 )
 async def delete_case(
-    dataset_id: str, case_id: str, db: AsyncSession = Depends(get_db)
+    dataset_id: str,
+    case_id: str,
+    project_id: uuid.UUID = Depends(authenticate_project),
+    db: AsyncSession = Depends(get_db),
 ) -> Response:
-    await _dataset_service(db).delete_case(dataset_id, case_id)
+    await _dataset_service(db, project_id).delete_case(dataset_id, case_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -167,18 +191,22 @@ async def delete_case(
 async def import_cases(
     dataset_id: str,
     body: DatasetImportRequest,
+    project_id: uuid.UUID = Depends(authenticate_project),
     db: AsyncSession = Depends(get_db),
 ) -> DatasetImportResult:
-    return await _dataset_service(db).import_cases(dataset_id, body)
+    return await _dataset_service(db, project_id).import_cases(dataset_id, body)
 
 
 @router.get("/datasets/{dataset_id}/export")
 async def export_cases(
     dataset_id: str,
     format: str = Query(default="json", pattern="^(json|csv)$"),
+    project_id: uuid.UUID = Depends(authenticate_project),
     db: AsyncSession = Depends(get_db),
 ) -> Response:
-    content, media_type, filename = await _dataset_service(db).export_cases(dataset_id, format)
+    content, media_type, filename = await _dataset_service(db, project_id).export_cases(
+        dataset_id, format
+    )
     return Response(
         content=content,
         media_type=media_type,
@@ -190,10 +218,15 @@ async def export_cases(
 @router.post("/tasks", response_model=EvaluationTaskRead, status_code=status.HTTP_201_CREATED)
 async def create_task(
     body: EvaluationTaskCreate,
+    project_id: uuid.UUID = Depends(authenticate_project),
     db: AsyncSession = Depends(get_db),
     runner: EvaluationRunner = Depends(get_evaluation_runner),
 ) -> EvaluationTaskRead:
-    return await _task_service(db, runner).create(body)
+    if body.project_id != project_id:
+        from fastapi import HTTPException
+
+        raise HTTPException(status_code=403, detail="评测项目与 API Key 项目不匹配")
+    return await _task_service(db, runner, project_id).create(body)
 
 
 @router.get("/tasks", response_model=list[EvaluationTaskSummary])
@@ -203,10 +236,11 @@ async def list_tasks(
     agent_kind: str | None = None,
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
+    project_id: uuid.UUID = Depends(authenticate_project),
     db: AsyncSession = Depends(get_db),
     runner: EvaluationRunner = Depends(get_evaluation_runner),
 ) -> list[EvaluationTaskSummary]:
-    return await _task_service(db, runner).list_tasks(
+    return await _task_service(db, runner, project_id).list_tasks(
         status=status_filter,
         dataset_id=dataset_id,
         agent_kind=agent_kind,
@@ -218,65 +252,72 @@ async def list_tasks(
 @router.get("/tasks/{task_id}", response_model=EvaluationTaskRead)
 async def get_task(
     task_id: str,
+    project_id: uuid.UUID = Depends(authenticate_project),
     db: AsyncSession = Depends(get_db),
     runner: EvaluationRunner = Depends(get_evaluation_runner),
 ) -> EvaluationTaskRead:
-    return await _task_service(db, runner).get(task_id)
+    return await _task_service(db, runner, project_id).get(task_id)
 
 
 @router.post("/tasks/{task_id}/start", response_model=EvaluationTaskRead)
 async def start_task(
     task_id: str,
+    project_id: uuid.UUID = Depends(authenticate_project),
     db: AsyncSession = Depends(get_db),
     runner: EvaluationRunner = Depends(get_evaluation_runner),
 ) -> EvaluationTaskRead:
-    return await _task_service(db, runner).start(task_id)
+    return await _task_service(db, runner, project_id).start(task_id)
 
 
 @router.post("/tasks/{task_id}/pause", response_model=EvaluationTaskRead)
 async def pause_task(
     task_id: str,
+    project_id: uuid.UUID = Depends(authenticate_project),
     db: AsyncSession = Depends(get_db),
     runner: EvaluationRunner = Depends(get_evaluation_runner),
 ) -> EvaluationTaskRead:
-    return await _task_service(db, runner).pause(task_id)
+    return await _task_service(db, runner, project_id).pause(task_id)
 
 
 @router.post("/tasks/{task_id}/resume", response_model=EvaluationTaskRead)
 async def resume_task(
     task_id: str,
+    project_id: uuid.UUID = Depends(authenticate_project),
     db: AsyncSession = Depends(get_db),
     runner: EvaluationRunner = Depends(get_evaluation_runner),
 ) -> EvaluationTaskRead:
-    return await _task_service(db, runner).resume(task_id)
+    return await _task_service(db, runner, project_id).resume(task_id)
 
 
 @router.post("/tasks/{task_id}/cancel", response_model=EvaluationTaskRead)
 async def cancel_task(
     task_id: str,
+    project_id: uuid.UUID = Depends(authenticate_project),
     db: AsyncSession = Depends(get_db),
     runner: EvaluationRunner = Depends(get_evaluation_runner),
 ) -> EvaluationTaskRead:
-    return await _task_service(db, runner).cancel(task_id)
+    return await _task_service(db, runner, project_id).cancel(task_id)
 
 
 @router.delete("/tasks/{task_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_task(
     task_id: str,
+    project_id: uuid.UUID = Depends(authenticate_project),
     db: AsyncSession = Depends(get_db),
     runner: EvaluationRunner = Depends(get_evaluation_runner),
 ) -> Response:
-    await _task_service(db, runner).delete(task_id)
+    await _task_service(db, runner, project_id).delete(task_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("/tasks/{task_id}/results", response_model=list[EvaluationCaseResultRead])
 async def list_task_results(
     task_id: str,
+    project_id: uuid.UUID = Depends(authenticate_project),
     db: AsyncSession = Depends(get_db),
     runner: EvaluationRunner = Depends(get_evaluation_runner),
 ) -> list[EvaluationCaseResultRead]:
-    results = await _task_service(db, runner).results(task_id)
+    results = await _task_service(db, runner, project_id).results(task_id)
     return [EvaluationCaseResultRead.model_validate(result) for result in results]
 
 
@@ -284,30 +325,35 @@ async def list_task_results(
 async def get_task_result(
     task_id: str,
     result_id: str,
+    project_id: uuid.UUID = Depends(authenticate_project),
     db: AsyncSession = Depends(get_db),
     runner: EvaluationRunner = Depends(get_evaluation_runner),
 ) -> EvaluationCaseResultRead:
-    result = await _task_service(db, runner).result(task_id, result_id)
+    result = await _task_service(db, runner, project_id).result(task_id, result_id)
     return EvaluationCaseResultRead.model_validate(result)
 
 
 @router.get("/tasks/{task_id}/report")
 async def get_task_report(
     task_id: str,
+    project_id: uuid.UUID = Depends(authenticate_project),
     db: AsyncSession = Depends(get_db),
     runner: EvaluationRunner = Depends(get_evaluation_runner),
 ) -> dict:
-    return await _task_service(db, runner).report(task_id)
+    return await _task_service(db, runner, project_id).report(task_id)
 
 
 @router.get("/tasks/{task_id}/export")
 async def export_task_report(
     task_id: str,
+    project_id: uuid.UUID = Depends(authenticate_project),
     db: AsyncSession = Depends(get_db),
     runner: EvaluationRunner = Depends(get_evaluation_runner),
 ) -> Response:
     """下载 Markdown 评测报告（总览、七维、逐用例结果）。"""
-    content, media_type, filename = await _task_service(db, runner).export_report(task_id)
+    content, media_type, filename = await _task_service(db, runner, project_id).export_report(
+        task_id
+    )
     return Response(
         content=content,
         media_type=media_type,
@@ -319,10 +365,11 @@ async def export_task_report(
 @router.get("/comparison", response_model=ComparisonResponse)
 async def compare_tasks(
     task_ids: list[str] = Query(default=[]),
+    project_id: uuid.UUID = Depends(authenticate_project),
     db: AsyncSession = Depends(get_db),
     runner: EvaluationRunner = Depends(get_evaluation_runner),
 ) -> ComparisonResponse:
-    return await _task_service(db, runner).comparison(task_ids)
+    return await _task_service(db, runner, project_id).comparison(task_ids)
 
 
 @router.get("/trend", response_model=list[TrendPoint])
@@ -331,10 +378,11 @@ async def get_trend(
     agent_kind: str | None = None,
     agent_version: str | None = None,
     limit: int = Query(default=20, ge=1, le=100),
+    project_id: uuid.UUID = Depends(authenticate_project),
     db: AsyncSession = Depends(get_db),
     runner: EvaluationRunner = Depends(get_evaluation_runner),
 ) -> list[TrendPoint]:
-    return await _task_service(db, runner).trend(
+    return await _task_service(db, runner, project_id).trend(
         dataset_id=dataset_id,
         agent_kind=agent_kind,
         agent_version=agent_version,

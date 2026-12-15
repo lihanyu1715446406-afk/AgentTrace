@@ -5,8 +5,11 @@ from __future__ import annotations
 import asyncio
 import json
 import uuid
+from unittest.mock import AsyncMock, Mock
 
+import pytest
 from httpx import ASGITransport, AsyncClient
+from pydantic import ValidationError
 from sqlalchemy import select
 
 from backend.app.api.dependencies import get_evaluation_runner
@@ -16,10 +19,11 @@ from backend.app.evaluation.metrics import (
     compute_case_overall,
     score_case_dimensions,
 )
+from backend.app.evaluation.report import _failure_category
 from backend.app.evaluation.runner import EvaluationRunner
 from backend.app.evaluation.standard_cases import STANDARD_EVAL_CASES
 from backend.app.main import app
-from backend.app.models import EvaluationCaseResult, TokenUsage, Trace
+from backend.app.models import EvaluationCaseResult, Project, TokenUsage, Trace
 from backend.app.schemas.evaluation_center import (
     DatasetImportRequest,
     EvaluationCaseCreate,
@@ -34,6 +38,7 @@ from backend.app.schemas.evaluation_center import (
 )
 from backend.app.services.evaluation_dataset_service import EvaluationDatasetService
 from backend.app.services.evaluation_task_service import EvaluationTaskService
+from backend.app.services.ingest_service import hash_api_key
 
 
 def _override_get_db(session_factory):
@@ -139,11 +144,102 @@ class FakeExecutor:
         return None
 
 
-async def _seed_standard(session_factory) -> str:
+async def _seed_standard(session_factory, project_id: str | None = None) -> str:
     async with session_factory() as session:
-        service = EvaluationDatasetService(session)
+        service = EvaluationDatasetService(
+            session, uuid.UUID(project_id) if project_id is not None else None
+        )
         dataset = await service.seed_standard()
         return dataset.dataset_id
+
+
+def test_agent_catalog_exposes_runtime_configuration_fields() -> None:
+    agents = EvaluationTaskService(None, None).agent_catalog()
+    by_kind = {agent.kind: agent for agent in agents}
+    assert [field.key for field in by_kind["react"].config_fields] == ["system_prompt"]
+    assert [field.key for field in by_kind["planning"].config_fields] == ["max_replan"]
+    assert {field.key for field in by_kind["multi_agent"].config_fields} == {
+        "pipeline",
+        "reflect",
+        "use_retrieval",
+        "max_reanalyses",
+    }
+
+
+def test_agent_config_is_validated_by_selected_agent_kind() -> None:
+    common = {
+        "name": "config-validation",
+        "project_id": uuid.uuid4(),
+        "dataset_id": "ds-config",
+    }
+    planning = EvaluationTaskCreate(**common, agent_kind="planning", agent_config={"max_replan": 2})
+    assert planning.agent_config["max_replan"] == 2
+
+    multi = EvaluationTaskCreate(
+        **common,
+        agent_kind="multi_agent",
+        agent_config={"pipeline": True, "reflect": False, "max_reanalyses": 2},
+    )
+    assert multi.agent_config["pipeline"] is True
+    assert multi.agent_config["reflect"] is False
+    assert multi.agent_config["max_reanalyses"] == 2
+
+    with pytest.raises(ValidationError):
+        EvaluationTaskCreate(
+            **common, agent_kind="planning", agent_config={"system_prompt": "wrong agent"}
+        )
+    with pytest.raises(ValidationError):
+        EvaluationTaskCreate(**common, agent_kind="planning", agent_config={"max_replan": 99})
+
+
+def test_runtime_receives_selected_agent_options(monkeypatch) -> None:
+    from backend.app.evaluation import agent_factory
+
+    react = Mock()
+    planning = Mock()
+    monkeypatch.setattr(agent_factory, "DiagnoseAgent", react)
+    monkeypatch.setattr(agent_factory, "PlanningAgent", planning)
+    llm = Mock()
+    agent_factory.build_agent("react", llm, [], {"system_prompt": "Use evidence"})
+    react.assert_called_once_with(llm, [], system_prompt="Use evidence")
+    agent_factory.build_agent("planning", llm, [], {"max_replan": 0})
+    planning.assert_called_once_with(llm, [], max_replan=0)
+
+
+async def test_pipeline_receives_reflection_and_retrieval_options() -> None:
+    from backend.app.evaluation.agent_factory import _PipelineAdapter
+
+    service = Mock(diagnose=AsyncMock(return_value="result"))
+    project_id = uuid.uuid4()
+    adapter = _PipelineAdapter(
+        service,
+        project_id,
+        {"reflect": False, "use_retrieval": False, "max_reanalyses": 0},
+    )
+    assert await adapter.arun("diagnose") == "result"
+    request, owner = service.diagnose.await_args.args
+    assert owner == project_id
+    assert request.reflect is False
+    assert request.use_retrieval is False
+    assert request.max_reanalyses == 0
+
+
+def test_failure_reasons_receive_stable_categories() -> None:
+    assert _failure_category("用例执行失败：数据库连接异常") == "execution"
+    assert _failure_category("用例执行超时（120s）") == "timeout"
+    assert _failure_category("期望工具未调用：trace_query") == "tool"
+    assert _failure_category("维度未达标：规划推理 45.0 < 60") == "planning"
+    assert _failure_category("未满足关键事实") == "quality"
+
+
+async def _api_auth(session_factory, project_id: str) -> dict:
+    key = "test-evaluation-api-key"
+    async with session_factory() as session:
+        project = await session.get(Project, uuid.UUID(project_id))
+        assert project is not None
+        project.api_key_hash = hash_api_key(key)
+        await session.commit()
+    return {"project_id": project_id}, {"X-API-Key": key}
 
 
 async def _seed_legacy_five(session_factory) -> str:
@@ -290,7 +386,7 @@ async def test_missing_judge_is_na_not_zero(seeded, session_factory) -> None:
 
 
 async def test_api_dataset_and_task_report(seeded, session_factory) -> None:
-    dataset_id = await _seed_standard(session_factory)
+    dataset_id = await _seed_standard(session_factory, seeded["project_id"])
     task = await _create_task(session_factory, seeded["project_id"], dataset_id, name="api-task")
     runner = EvaluationRunner(
         session_factory=session_factory, executor_factory=lambda _task: FakeExecutor()
@@ -299,29 +395,68 @@ async def test_api_dataset_and_task_report(seeded, session_factory) -> None:
 
     app.dependency_overrides[get_db] = _override_get_db(session_factory)
     app.dependency_overrides[get_evaluation_runner] = lambda: runner
+    params, headers = await _api_auth(session_factory, seeded["project_id"])
     try:
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-            datasets = await client.get("/evaluation/datasets")
+            datasets = await client.get("/evaluation/datasets", params=params, headers=headers)
             assert datasets.status_code == 200
             assert any(item["dataset_id"] == dataset_id for item in datasets.json())
 
-            detail = await client.get(f"/evaluation/tasks/{task.task_id}")
+            detail = await client.get(
+                f"/evaluation/tasks/{task.task_id}", params=params, headers=headers
+            )
             assert detail.status_code == 200
             assert detail.json()["status"] == "completed"
 
-            report = await client.get(f"/evaluation/tasks/{task.task_id}/report")
+            report = await client.get(
+                f"/evaluation/tasks/{task.task_id}/report", params=params, headers=headers
+            )
             assert report.status_code == 200
             assert report.json()["overall_score"] is not None
 
-            results = await client.get(f"/evaluation/tasks/{task.task_id}/results")
+            results = await client.get(
+                f"/evaluation/tasks/{task.task_id}/results", params=params, headers=headers
+            )
             assert results.status_code == 200
             assert len(results.json()) == len(STANDARD_EVAL_CASES)
     finally:
         app.dependency_overrides.clear()
 
 
+async def test_evaluation_api_requires_project_key_and_hides_other_project_data(
+    seeded, session_factory
+) -> None:
+    dataset_id = await _seed_standard(session_factory, seeded["project_id"])
+    task = await _create_task(session_factory, seeded["project_id"], dataset_id)
+    runner = EvaluationRunner(session_factory=session_factory)
+    async with session_factory() as session:
+        other = Project(name="other-project", api_key_hash=hash_api_key("other-project-key"))
+        session.add(other)
+        await session.commit()
+        await session.refresh(other)
+        other_project_id = str(other.id)
+
+    app.dependency_overrides[get_db] = _override_get_db(session_factory)
+    app.dependency_overrides[get_evaluation_runner] = lambda: runner
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            missing_key = await client.get("/evaluation/datasets")
+            assert missing_key.status_code == 422
+
+            other_auth = {
+                "params": {"project_id": other_project_id},
+                "headers": {"X-API-Key": "other-project-key"},
+            }
+            dataset = await client.get(f"/evaluation/datasets/{dataset_id}", **other_auth)
+            report = await client.get(f"/evaluation/tasks/{task.task_id}/report", **other_auth)
+            assert dataset.status_code == 404
+            assert report.status_code == 404
+    finally:
+        app.dependency_overrides.clear()
+
+
 async def test_export_markdown_report(seeded, session_factory) -> None:
-    dataset_id = await _seed_standard(session_factory)
+    dataset_id = await _seed_standard(session_factory, seeded["project_id"])
     task = await _create_task(session_factory, seeded["project_id"], dataset_id, name="导出任务")
     runner = EvaluationRunner(
         session_factory=session_factory, executor_factory=lambda _task: FakeExecutor()
@@ -352,9 +487,12 @@ async def test_export_markdown_report(seeded, session_factory) -> None:
 
     app.dependency_overrides[get_db] = _override_get_db(session_factory)
     app.dependency_overrides[get_evaluation_runner] = lambda: runner
+    params, headers = await _api_auth(session_factory, seeded["project_id"])
     try:
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-            response = await client.get(f"/evaluation/tasks/{task.task_id}/export")
+            response = await client.get(
+                f"/evaluation/tasks/{task.task_id}/export", params=params, headers=headers
+            )
         assert response.status_code == 200
         assert response.headers["content-type"].startswith("text/markdown")
         assert response.headers["content-disposition"] == (
@@ -367,15 +505,18 @@ async def test_export_markdown_report(seeded, session_factory) -> None:
 
 
 async def test_export_markdown_requires_completed_report(seeded, session_factory) -> None:
-    dataset_id = await _seed_standard(session_factory)
+    dataset_id = await _seed_standard(session_factory, seeded["project_id"])
     task = await _create_task(session_factory, seeded["project_id"], dataset_id, name="未启动")
     runner = EvaluationRunner(session_factory=session_factory)
 
     app.dependency_overrides[get_db] = _override_get_db(session_factory)
     app.dependency_overrides[get_evaluation_runner] = lambda: runner
+    params, headers = await _api_auth(session_factory, seeded["project_id"])
     try:
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-            response = await client.get(f"/evaluation/tasks/{task.task_id}/export")
+            response = await client.get(
+                f"/evaluation/tasks/{task.task_id}/export", params=params, headers=headers
+            )
         assert response.status_code == 400
         assert "报告不可用" in response.json()["detail"]
     finally:

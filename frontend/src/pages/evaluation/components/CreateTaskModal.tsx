@@ -35,6 +35,7 @@ interface CreateTaskForm {
   agent_kind: string;
   agent_version: string;
   agent_model: string;
+  agent_config: Record<string, unknown>;
   tool_names: string[];
   dimension_weights: Record<string, number>;
   pass_threshold: number;
@@ -65,6 +66,17 @@ export function CreateTaskModal({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const startNowRef = useRef(false);
+  const watchedAgentKind = Form.useWatch("agent_kind", form) as string | undefined;
+  const watchedAgentConfig = (Form.useWatch("agent_config", form) ?? {}) as Record<
+    string,
+    unknown
+  >;
+  const selectedAgent = agents.find((agent) => agent.kind === watchedAgentKind);
+  const visibleConfigFields = (selectedAgent?.config_fields ?? []).filter((field) =>
+    Object.entries(field.visible_when ?? {}).every(
+      ([key, value]) => watchedAgentConfig[key] === value
+    )
+  );
   const watchedWeights = Form.useWatch("dimension_weights", form) as
     | Record<string, number>
     | undefined;
@@ -81,6 +93,11 @@ export function CreateTaskModal({
       agent_kind: "multi_agent",
       agent_version: "v1",
       agent_model: "deepseek-chat",
+      agent_config: Object.fromEntries(
+        (agents.find((agent) => agent.kind === "multi_agent")?.config_fields ?? [])
+          .filter((field) => field.default !== undefined && field.default !== null)
+          .map((field) => [field.key, field.default!])
+      ),
       tool_names: ["trace_query", "span_query", "cost_analysis"],
       dimension_weights: { ...DEFAULT_DIMENSION_WEIGHTS },
       pass_threshold: 60,
@@ -91,7 +108,7 @@ export function CreateTaskModal({
       max_retries: 0,
     });
     setError(null);
-  }, [datasets, form, open]);
+  }, [agents, datasets, form, open]);
 
   const submit = (startNow: boolean) => {
     startNowRef.current = startNow;
@@ -121,6 +138,7 @@ export function CreateTaskModal({
         agent_kind: values.agent_kind,
         agent_version: values.agent_version,
         agent_model: values.agent_model,
+        agent_config: values.agent_config,
         tool_names: values.tool_names,
         dimension_weights: values.dimension_weights,
         pass_threshold: values.pass_threshold,
@@ -231,6 +249,17 @@ export function CreateTaskModal({
                   value: agent.kind,
                   label: agent.label,
                 }))}
+                onChange={(kind: string) => {
+                  const config = agents.find((agent) => agent.kind === kind)?.config_fields ?? [];
+                  form.setFieldValue(
+                    "agent_config",
+                    Object.fromEntries(
+                      config
+                        .filter((field) => field.default !== undefined && field.default !== null)
+                        .map((field) => [field.key, field.default!])
+                    )
+                  );
+                }}
               />
             </Form.Item>
           </Col>
@@ -249,6 +278,45 @@ export function CreateTaskModal({
               当前项目：{projectName ?? "未选择"}
             </Text>
           </Col>
+        </Row>
+
+        <Divider orientation="left" plain>
+          被测 Agent 参数
+        </Divider>
+        <Row gutter={16}>
+          {visibleConfigFields.map((field) => (
+            <Col span={field.type === "text" ? 24 : 12} key={field.key}>
+              <Form.Item
+                name={["agent_config", field.key]}
+                label={field.label}
+                extra={field.description}
+                valuePropName={field.type === "boolean" ? "checked" : "value"}
+              >
+                {field.type === "boolean" ? (
+                  <Switch />
+                ) : field.type === "integer" ? (
+                  <InputNumber
+                    min={field.minimum ?? undefined}
+                    max={field.maximum ?? undefined}
+                    precision={0}
+                    style={{ width: "100%" }}
+                  />
+                ) : (
+                  <Input.TextArea
+                    maxLength={field.max_length ?? undefined}
+                    showCount={Boolean(field.max_length)}
+                    autoSize={{ minRows: 3, maxRows: 10 }}
+                    placeholder="留空时使用 Agent 内置提示词"
+                  />
+                )}
+              </Form.Item>
+            </Col>
+          ))}
+          {visibleConfigFields.length === 0 && (
+            <Col span={24}>
+              <Text type="secondary">该 Agent 当前没有可调整的运行参数。</Text>
+            </Col>
+          )}
         </Row>
 
         <Divider orientation="left" plain>

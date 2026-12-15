@@ -29,7 +29,7 @@ import { useProject } from "../../context/ProjectContext";
 import {
   cancelEvaluationTask,
   deleteEvaluationTask,
-  exportTaskReportUrl,
+  exportTaskReport,
   getEvaluationTask,
   listDatasets,
   listTaskResults,
@@ -182,7 +182,7 @@ export default function EvaluationTaskDetail() {
       {report && (
         <Button
           icon={<DownloadOutlined />}
-          onClick={() => window.open(exportTaskReportUrl(task.task_id), "_blank")}
+          onClick={() => void exportTaskReport(task.task_id)}
         >
           下载 Markdown 报告
         </Button>
@@ -348,6 +348,21 @@ export default function EvaluationTaskDetail() {
           </Descriptions.Item>
           <Descriptions.Item label="版本">{task.agent_version}</Descriptions.Item>
           <Descriptions.Item label="被测模型">{task.agent_model}</Descriptions.Item>
+          <Descriptions.Item label="被测 Agent 参数" span={3}>
+            <details>
+              <summary>查看本次运行使用的配置</summary>
+              <pre
+                style={{
+                  margin: "8px 0 0",
+                  maxHeight: 220,
+                  overflow: "auto",
+                  whiteSpace: "pre-wrap",
+                }}
+              >
+                {JSON.stringify(task.agent_config, null, 2)}
+              </pre>
+            </details>
+          </Descriptions.Item>
           <Descriptions.Item label="评审模型">
             {task.enable_llm_judge ? task.judge_model : "未启用"}
           </Descriptions.Item>
@@ -495,6 +510,7 @@ export default function EvaluationTaskDetail() {
                     {report.failure_reasons.map((item) => (
                       <li key={item.reason}>
                         {item.reason}
+                        <Tag style={{ marginLeft: 8 }}>{item.category ?? "other"}</Tag>
                         <Tag style={{ marginLeft: 8 }}>{item.count} 次</Tag>
                       </li>
                     ))}

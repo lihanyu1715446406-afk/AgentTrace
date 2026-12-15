@@ -35,6 +35,9 @@ class EvaluationDataset(Base, UUIDPrimaryKeyMixin):
     __tablename__ = "evaluation_datasets"
 
     dataset_id: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    project_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("projects.id", ondelete="CASCADE"), nullable=True, index=True
+    )
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     description: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(

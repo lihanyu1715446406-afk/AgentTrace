@@ -117,6 +117,7 @@ export interface PerformanceSummary {
 export interface FailureReason {
   reason: string;
   count: number;
+  category?: "execution" | "timeout" | "tool" | "planning" | "retrieval" | "memory" | "quality" | "other";
 }
 
 export interface RecommendationResult {
@@ -190,12 +191,25 @@ export interface DatasetDetail {
   cases: EvaluationCase[];
 }
 
+export interface AgentConfigField {
+  key: string;
+  label: string;
+  description: string;
+  type: "text" | "integer" | "boolean";
+  default?: string | number | boolean | null;
+  minimum?: number | null;
+  maximum?: number | null;
+  max_length?: number | null;
+  visible_when?: Record<string, unknown> | null;
+}
+
 export interface AgentCatalogItem {
   kind: string;
   label: string;
   description: string;
   default_tools: string[];
   supports_planning: boolean;
+  config_fields?: AgentConfigField[];
 }
 
 export type EvaluationTaskStatus =
