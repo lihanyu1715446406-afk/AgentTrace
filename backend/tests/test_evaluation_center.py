@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import uuid
+from typing import Any, cast
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -25,6 +26,7 @@ from backend.app.evaluation.standard_cases import STANDARD_EVAL_CASES
 from backend.app.main import app
 from backend.app.models import EvaluationCaseResult, Project, TokenUsage, Trace
 from backend.app.schemas.evaluation_center import (
+    AgentKind,
     DatasetImportRequest,
     EvaluationCaseCreate,
     EvaluationCaseUpdate,
@@ -154,7 +156,7 @@ async def _seed_standard(session_factory, project_id: str | None = None) -> str:
 
 
 def test_agent_catalog_exposes_runtime_configuration_fields() -> None:
-    agents = EvaluationTaskService(None, None).agent_catalog()
+    agents = EvaluationTaskService(cast(Any, None), cast(Any, None)).agent_catalog()
     by_kind = {agent.kind: agent for agent in agents}
     assert [field.key for field in by_kind["react"].config_fields] == ["system_prompt"]
     assert [field.key for field in by_kind["planning"].config_fields] == ["max_replan"]
@@ -167,17 +169,19 @@ def test_agent_catalog_exposes_runtime_configuration_fields() -> None:
 
 
 def test_agent_config_is_validated_by_selected_agent_kind() -> None:
-    common = {
+    common: dict[str, Any] = {
         "name": "config-validation",
         "project_id": uuid.uuid4(),
         "dataset_id": "ds-config",
     }
-    planning = EvaluationTaskCreate(**common, agent_kind="planning", agent_config={"max_replan": 2})
+    planning = EvaluationTaskCreate(
+        **common, agent_kind=AgentKind.PLANNING, agent_config={"max_replan": 2}
+    )
     assert planning.agent_config["max_replan"] == 2
 
     multi = EvaluationTaskCreate(
         **common,
-        agent_kind="multi_agent",
+        agent_kind=AgentKind.MULTI_AGENT,
         agent_config={"pipeline": True, "reflect": False, "max_reanalyses": 2},
     )
     assert multi.agent_config["pipeline"] is True
@@ -186,10 +190,14 @@ def test_agent_config_is_validated_by_selected_agent_kind() -> None:
 
     with pytest.raises(ValidationError):
         EvaluationTaskCreate(
-            **common, agent_kind="planning", agent_config={"system_prompt": "wrong agent"}
+            **common,
+            agent_kind=AgentKind.PLANNING,
+            agent_config={"system_prompt": "wrong agent"},
         )
     with pytest.raises(ValidationError):
-        EvaluationTaskCreate(**common, agent_kind="planning", agent_config={"max_replan": 99})
+        EvaluationTaskCreate(
+            **common, agent_kind=AgentKind.PLANNING, agent_config={"max_replan": 99}
+        )
 
 
 def test_runtime_receives_selected_agent_options(monkeypatch) -> None:
@@ -232,7 +240,7 @@ def test_failure_reasons_receive_stable_categories() -> None:
     assert _failure_category("未满足关键事实") == "quality"
 
 
-async def _api_auth(session_factory, project_id: str) -> dict:
+async def _api_auth(session_factory, project_id: str) -> tuple[dict[str, str], dict[str, str]]:
     key = "test-evaluation-api-key"
     async with session_factory() as session:
         project = await session.get(Project, uuid.UUID(project_id))
@@ -443,12 +451,16 @@ async def test_evaluation_api_requires_project_key_and_hides_other_project_data(
             missing_key = await client.get("/evaluation/datasets")
             assert missing_key.status_code == 422
 
-            other_auth = {
-                "params": {"project_id": other_project_id},
-                "headers": {"X-API-Key": "other-project-key"},
-            }
-            dataset = await client.get(f"/evaluation/datasets/{dataset_id}", **other_auth)
-            report = await client.get(f"/evaluation/tasks/{task.task_id}/report", **other_auth)
+            dataset = await client.get(
+                f"/evaluation/datasets/{dataset_id}",
+                params={"project_id": other_project_id},
+                headers={"X-API-Key": "other-project-key"},
+            )
+            report = await client.get(
+                f"/evaluation/tasks/{task.task_id}/report",
+                params={"project_id": other_project_id},
+                headers={"X-API-Key": "other-project-key"},
+            )
             assert dataset.status_code == 404
             assert report.status_code == 404
     finally:
