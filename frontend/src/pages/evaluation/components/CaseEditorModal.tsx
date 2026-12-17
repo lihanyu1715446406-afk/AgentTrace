@@ -11,6 +11,7 @@ import {
   Switch,
 } from "antd";
 import { createCase, updateCase } from "../../../api/evaluation";
+import { useI18n } from "../../../i18n";
 import type {
   EvaluationCase,
   EvaluationCaseInput,
@@ -18,9 +19,10 @@ import type {
 } from "../../../types/evaluation";
 import {
   DIMENSION_KEYS,
-  DIMENSION_LABELS,
   SCENARIO_LABELS,
-  TOOL_OPTIONS,
+  dimensionLabel,
+  scenarioLabel,
+  toolOptions,
 } from "../../../types/evaluation";
 
 interface CaseFormValues {
@@ -63,6 +65,7 @@ export function CaseEditorModal({
   onSaved: () => void;
 }) {
   const [form] = Form.useForm<CaseFormValues>();
+  const { t } = useI18n();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const editing = Boolean(caseData);
@@ -101,11 +104,14 @@ export function CaseEditorModal({
     if (rawArgs) {
       try {
         const parsed = JSON.parse(rawArgs) as unknown;
-        if (!Array.isArray(parsed)) throw new Error("必须是数组");
+        if (!Array.isArray(parsed)) throw new Error(t("必须是数组"));
         toolArgs = parsed as ExpectedToolCall[];
       } catch (e) {
         setError(
-          `期望工具参数必须是 JSON 数组，格式：[{"tool_name":"trace_query","required_args":{"trace_id":"tr-001"}}]。${e instanceof Error ? e.message : ""}`
+          t(
+            '期望工具参数必须是 JSON 数组，格式：[{"tool_name":"trace_query","required_args":{"trace_id":"tr-001"}}]。{detail}',
+            { detail: e instanceof Error ? e.message : "" }
+          )
         );
         return;
       }
@@ -147,13 +153,13 @@ export function CaseEditorModal({
   return (
     <Modal
       open={open}
-      title={editing ? `编辑用例 · ${caseData?.case_id}` : "新增用例"}
+      title={editing ? t("编辑用例 · {id}", { id: caseData?.case_id ?? "" }) : t("新增用例")}
       width={780}
       rootClassName="eval-form-modal"
       onCancel={onClose}
       onOk={() => form.submit()}
       confirmLoading={saving}
-      okText="保存"
+      okText={t("保存")}
       styles={{ body: { maxHeight: "72vh", overflowY: "auto", paddingTop: 12 } }}
     >
       {error && (
@@ -164,108 +170,108 @@ export function CaseEditorModal({
           <Col span={10}>
             <Form.Item
               name="case_id"
-              label="用例 ID"
-              tooltip="留空自动生成；创建后不可修改"
+              label={t("用例 ID")}
+              tooltip={t("留空自动生成；创建后不可修改")}
             >
-              <Input disabled={editing} placeholder="留空自动生成" />
+              <Input disabled={editing} placeholder={t("留空自动生成")} />
             </Form.Item>
           </Col>
           <Col span={7}>
-            <Form.Item name="scenario_type" label="场景类型">
+            <Form.Item name="scenario_type" label={t("场景类型")}>
               <Select
-                options={Object.entries(SCENARIO_LABELS).map(([value, label]) => ({
+                options={Object.keys(SCENARIO_LABELS).map((value) => ({
                   value,
-                  label,
+                  label: scenarioLabel(value),
                 }))}
               />
             </Form.Item>
           </Col>
           <Col span={7}>
-            <Form.Item name="enabled" label="启用" valuePropName="checked">
+            <Form.Item name="enabled" label={t("启用")} valuePropName="checked">
               <Switch />
             </Form.Item>
           </Col>
         </Row>
         <Form.Item
           name="query"
-          label="输入"
-          rules={[{ required: true, message: "请输入测试问题" }]}
+          label={t("输入")}
+          rules={[{ required: true, message: t("请输入测试问题") }]}
         >
-          <Input.TextArea rows={2} placeholder="用户会问 Agent 什么" />
+          <Input.TextArea rows={2} placeholder={t("用户会问 Agent 什么")} />
         </Form.Item>
         <Row gutter={16}>
           <Col span={12}>
-            <Form.Item name="expected_output" label="期望输出（简述）">
+            <Form.Item name="expected_output" label={t("期望输出（简述）")}>
               <Input.TextArea rows={2} />
             </Form.Item>
           </Col>
           <Col span={12}>
-            <Form.Item name="golden_answer" label="黄金答案（供评审参考）">
+            <Form.Item name="golden_answer" label={t("黄金答案（供评审参考）")}>
               <Input.TextArea rows={2} />
             </Form.Item>
           </Col>
         </Row>
         <Row gutter={16}>
           <Col span={8}>
-            <Form.Item name="expected_task_type" label="期望任务类型">
-              <Select allowClear options={TASK_TYPE_OPTIONS} placeholder="可选" />
+            <Form.Item name="expected_task_type" label={t("期望任务类型")}>
+              <Select allowClear options={TASK_TYPE_OPTIONS} placeholder={t("可选")} />
             </Form.Item>
           </Col>
           <Col span={16}>
-            <Form.Item name="expected_tool_names" label="期望工具">
-              <Select mode="tags" options={TOOL_OPTIONS} placeholder="可选" />
+            <Form.Item name="expected_tool_names" label={t("期望工具")}>
+              <Select mode="tags" options={toolOptions()} placeholder={t("可选")} />
             </Form.Item>
           </Col>
         </Row>
 
         <Divider orientation="left" plain>
-          确定性证据锚点（可选）
+          {t("确定性证据锚点（可选）")}
         </Divider>
         <Row gutter={16}>
           <Col span={12}>
-            <Form.Item name="expected_facts" label="关键事实">
-              <Select mode="tags" placeholder="答案中应出现的关键词" />
+            <Form.Item name="expected_facts" label={t("关键事实")}>
+              <Select mode="tags" placeholder={t("答案中应出现的关键词")} />
             </Form.Item>
           </Col>
           <Col span={12}>
-            <Form.Item name="expected_plan_steps" label="期望计划步骤">
-              <Select mode="tags" placeholder="例如 trace_query" />
+            <Form.Item name="expected_plan_steps" label={t("期望计划步骤")}>
+              <Select mode="tags" placeholder={t("例如 trace_query")} />
             </Form.Item>
           </Col>
           <Col span={12}>
-            <Form.Item name="expected_document_ids" label="期望 RAG 文档 ID">
-              <Select mode="tags" placeholder="用于 Recall@K" />
+            <Form.Item name="expected_document_ids" label={t("期望 RAG 文档 ID")}>
+              <Select mode="tags" placeholder={t("用于 Recall@K")} />
             </Form.Item>
           </Col>
           <Col span={12}>
-            <Form.Item name="expected_sources" label="期望 RAG 来源">
-              <Select mode="tags" placeholder="用于 Recall@K" />
+            <Form.Item name="expected_sources" label={t("期望 RAG 来源")}>
+              <Select mode="tags" placeholder={t("用于 Recall@K")} />
             </Form.Item>
           </Col>
           <Col span={12}>
-            <Form.Item name="expected_memory_keywords" label="期望记忆关键词">
-              <Select mode="tags" placeholder="用于记忆召回率" />
+            <Form.Item name="expected_memory_keywords" label={t("期望记忆关键词")}>
+              <Select mode="tags" placeholder={t("用于记忆召回率")} />
             </Form.Item>
           </Col>
           <Col span={12}>
-            <Form.Item name="tags" label="自由标签">
-              <Select mode="tags" placeholder="例如 regression / smoke" />
+            <Form.Item name="tags" label={t("自由标签")}>
+              <Select mode="tags" placeholder={t("例如 regression / smoke")} />
             </Form.Item>
           </Col>
         </Row>
-        <Form.Item name="dimension_tags" label="重点评测维度">
+        <Form.Item name="dimension_tags" label={t("重点评测维度")}>
           <Select
             mode="multiple"
             options={DIMENSION_KEYS.map((key) => ({
               value: key,
-              label: DIMENSION_LABELS[key],
+              label: dimensionLabel(key),
             }))}
           />
         </Form.Item>
         <Form.Item
           name="expected_tool_args"
-          label="期望工具参数（JSON 数组）"
-          tooltip="用于工具参数正确率；required_args 里的键必须出现在实际调用参数中"
+          label={t("期望工具参数（JSON 数组）")}
+          tooltip={t("用于工具参数正确率；required_args 里的键必须出现在实际调用参数中")}
         >
           <Input.TextArea
             rows={4}

@@ -25,6 +25,7 @@ import { TimeText } from "../components/TimeText";
 import { JsonViewer } from "../components/JsonBlock";
 import { DetailDrawer } from "../components/DetailDrawer";
 import { TraceWaterfall } from "../components/TraceWaterfall";
+import { useI18n } from "../i18n";
 import {
   formatCost,
   formatDateTime,
@@ -40,14 +41,15 @@ function hasError(value: unknown): boolean {
 }
 
 function SpanDetailPanel({ span }: { span: SpanDetail }) {
+  const { t } = useI18n();
   return (
     <div>
       {hasError(span.error) && (
         <Alert
           type="error"
           showIcon
-          message="该 Span 记录了错误信息"
-          description="错误详情见下方 Error 字段，可复制给排查方。"
+          message={t("该 Span 记录了错误信息")}
+          description={t("错误详情见下方 Error 字段，可复制给排查方。")}
           style={{ marginBottom: 16 }}
         />
       )}
@@ -56,26 +58,26 @@ function SpanDetailPanel({ span }: { span: SpanDetail }) {
         <Descriptions.Item label="Span ID">
           <span className="mono tnum">{span.span_id}</span>
         </Descriptions.Item>
-        <Descriptions.Item label="父 Span">
+        <Descriptions.Item label={t("父 Span")}>
           {span.parent_span_id ? (
             <span className="mono tnum">{span.parent_span_id}</span>
           ) : (
-            "根 Span"
+            t("根 Span")
           )}
         </Descriptions.Item>
-        <Descriptions.Item label="类型">
+        <Descriptions.Item label={t("类型")}>
           <Tag>{span.span_type}</Tag>
         </Descriptions.Item>
-        <Descriptions.Item label="状态">
+        <Descriptions.Item label={t("状态")}>
           <StatusBadge status={span.status} />
         </Descriptions.Item>
-        <Descriptions.Item label="开始时间">
+        <Descriptions.Item label={t("开始时间")}>
           {formatDateTime(span.started_at)}
         </Descriptions.Item>
-        <Descriptions.Item label="结束时间">
+        <Descriptions.Item label={t("结束时间")}>
           {formatDateTime(span.ended_at)}
         </Descriptions.Item>
-        <Descriptions.Item label="耗时">
+        <Descriptions.Item label={t("耗时")}>
           {formatDuration(span.duration_ms)}
         </Descriptions.Item>
       </Descriptions>
@@ -90,6 +92,7 @@ function SpanDetailPanel({ span }: { span: SpanDetail }) {
 export default function TraceDetail() {
   const { traceId = "" } = useParams();
   const navigate = useNavigate();
+  const { t } = useI18n();
   const { projectId, apiKey, ready, openSettings } = useProject();
   const [view, setView] = useState<ViewMode>("waterfall");
   const [selectedSpan, setSelectedSpan] = useState<SpanDetail | null>(null);
@@ -133,11 +136,11 @@ export default function TraceDetail() {
     return (
       <Card>
         <EmptyState
-          title="需要项目 API Key"
-          description="在右上角选择项目并填写 API Key 后，才能读取 Trace 详情。"
+          title={t("需要项目 API Key")}
+          description={t("在右上角选择项目并填写 API Key 后，才能读取 Trace 详情。")}
           action={
             <Button type="primary" onClick={openSettings}>
-              配置连接
+              {t("配置连接")}
             </Button>
           }
         />
@@ -170,7 +173,7 @@ export default function TraceDetail() {
       render: (v: string) => <span className="mono tnum">{v}</span>,
     },
     {
-      title: "父 Span",
+      title: t("父 Span"),
       dataIndex: "parent_span_id",
       key: "parent_span_id",
       width: 160,
@@ -178,30 +181,30 @@ export default function TraceDetail() {
       render: (v: string | null) =>
         v ? <span className="mono tnum">{v}</span> : "-",
     },
-    { title: "名称", dataIndex: "name", key: "name", ellipsis: true },
+    { title: t("名称"), dataIndex: "name", key: "name", ellipsis: true },
     {
-      title: "类型",
+      title: t("类型"),
       dataIndex: "span_type",
       key: "span_type",
       width: 100,
       render: (v: string) => <Tag>{v}</Tag>,
     },
     {
-      title: "状态",
+      title: t("状态"),
       dataIndex: "status",
       key: "status",
       width: 90,
       render: (s: string) => <StatusBadge status={s} />,
     },
     {
-      title: "开始时间",
+      title: t("开始时间"),
       dataIndex: "started_at",
       key: "started_at",
       width: 130,
       render: (v: string) => <TimeText value={v} />,
     },
     {
-      title: "耗时",
+      title: t("耗时"),
       dataIndex: "duration_ms",
       key: "duration_ms",
       width: 100,
@@ -211,7 +214,7 @@ export default function TraceDetail() {
   ];
 
   const usageColumns = [
-    { title: "模型", dataIndex: "model_name", key: "model_name" },
+    { title: t("模型"), dataIndex: "model_name", key: "model_name" },
     {
       title: "Prompt Tokens",
       dataIndex: "prompt_tokens",
@@ -227,14 +230,14 @@ export default function TraceDetail() {
       render: (v: number) => formatNumber(v),
     },
     {
-      title: "总 Tokens",
+      title: t("总 Tokens"),
       dataIndex: "total_tokens",
       key: "total_tokens",
       align: "right" as const,
       render: (v: number) => formatNumber(v),
     },
     {
-      title: "成本",
+      title: t("成本"),
       dataIndex: "estimated_cost",
       key: "estimated_cost",
       align: "right" as const,
@@ -255,7 +258,7 @@ export default function TraceDetail() {
                 icon={<ArrowLeftOutlined />}
                 onClick={() => navigate("/traces")}
               >
-                返回
+                {t("返回")}
               </Button>
               <span className="trace-head__name">{trace.name}</span>
               <StatusBadge status={trace.status} />
@@ -264,16 +267,16 @@ export default function TraceDetail() {
           </div>
 
           <Descriptions column={{ xs: 1, sm: 2, lg: 3 }} size="small" className="meta-strip">
-            <Descriptions.Item label="开始时间">
+            <Descriptions.Item label={t("开始时间")}>
               {formatDateTime(trace.started_at)}
             </Descriptions.Item>
-            <Descriptions.Item label="结束时间">
+            <Descriptions.Item label={t("结束时间")}>
               {formatDateTime(trace.ended_at)}
             </Descriptions.Item>
-            <Descriptions.Item label="耗时">
+            <Descriptions.Item label={t("耗时")}>
               {formatDuration(trace.duration_ms)}
             </Descriptions.Item>
-            <Descriptions.Item label="Span 数">
+            <Descriptions.Item label={t("Span 数")}>
               {formatNumber(spans.length)}
             </Descriptions.Item>
             {metadataEntries.length > 0 && (
@@ -303,34 +306,34 @@ export default function TraceDetail() {
               </div>
             </div>
             <div className="detail-stat">
-              <div className="detail-stat__label">总 Tokens</div>
+              <div className="detail-stat__label">{t("总 Tokens")}</div>
               <div className="detail-stat__value">
                 {formatNumber(cost.total_tokens)}
               </div>
             </div>
             <div className="detail-stat">
-              <div className="detail-stat__label">总成本</div>
+              <div className="detail-stat__label">{t("总成本")}</div>
               <div className="detail-stat__value"><MetricValue text={formatCost(cost.total_cost)} /></div>
             </div>
           </div>
         </Card>
 
         <Card
-          title={view === "waterfall" ? "调用瀑布图" : "Span 列表"}
+          title={view === "waterfall" ? t("调用瀑布图") : t("Span 列表")}
           extra={
             <Segmented
               size="small"
               value={view}
               onChange={(v) => setView(v as ViewMode)}
               options={[
-                { label: "瀑布图", value: "waterfall" },
-                { label: "表格", value: "table" },
+                { label: t("瀑布图"), value: "waterfall" },
+                { label: t("表格"), value: "table" },
               ]}
             />
           }
         >
           {spans.length === 0 ? (
-            <EmptyState title="这条 Trace 还没有 Span" />
+            <EmptyState title={t("这条 Trace 还没有 Span")} />
           ) : view === "waterfall" ? (
             <TraceWaterfall
               key={`${projectId}:${traceId}`}
@@ -365,7 +368,7 @@ export default function TraceDetail() {
           )}
         </Card>
 
-        <Card title="Token 用量">
+        <Card title={t("Token 用量")}>
           <Table<TokenUsage & { __key: string }>
             rowKey="__key"
             columns={usageColumns}
@@ -373,7 +376,7 @@ export default function TraceDetail() {
             pagination={false}
             size="small"
             scroll={{ x: 560 }}
-            locale={{ emptyText: <EmptyState title="这条 Trace 没有 Token 记录" /> }}
+            locale={{ emptyText: <EmptyState title={t("这条 Trace 没有 Token 记录")} /> }}
           />
         </Card>
       </Space>
@@ -381,13 +384,13 @@ export default function TraceDetail() {
       <DetailDrawer
         open={Boolean(selectedSpan)}
         onClose={() => setSelectedSpan(null)}
-        title={selectedSpan ? selectedSpan.name : "Span 详情"}
+        title={selectedSpan ? selectedSpan.name : t("Span 详情")}
         subtitle={
           selectedSpan
             ? `${selectedSpan.span_id}${
                 selectedSpan.parent_span_id
-                  ? ` · 父 ${selectedSpan.parent_span_id}`
-                  : " · 根 Span"
+                  ? ` · ${t("父 Span {id}", { id: selectedSpan.parent_span_id })}`
+                  : ` · ${t("根 Span")}`
               }`
             : undefined
         }
@@ -396,9 +399,9 @@ export default function TraceDetail() {
           <div className="span-stepper">
             <span className="muted-inline tnum" aria-live="polite">{selectedIndex + 1} / {stepSpans.length}</span>
             <Button size="small" icon={<ArrowUpOutlined />} disabled={selectedIndex <= 0}
-              onClick={() => setSelectedSpan(stepSpans[selectedIndex - 1])}>上一个</Button>
+              onClick={() => setSelectedSpan(stepSpans[selectedIndex - 1])}>{t("上一个")}</Button>
             <Button size="small" icon={<ArrowDownOutlined />} disabled={selectedIndex < 0 || selectedIndex >= stepSpans.length - 1}
-              onClick={() => setSelectedSpan(stepSpans[selectedIndex + 1])}>下一个</Button>
+              onClick={() => setSelectedSpan(stepSpans[selectedIndex + 1])}>{t("下一个")}</Button>
           </div>
         }
       >

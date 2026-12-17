@@ -19,7 +19,8 @@ import { PageHeader } from "../../components/PageHeader";
 import { StatCard } from "../../components/StatCard";
 import { StatusBadge } from "../../components/StatusTag";
 import type { EvaluationTaskSummary } from "../../types/evaluation";
-import { AGENT_LABELS } from "../../types/evaluation";
+import { agentLabel, dimensionLabel } from "../../types/evaluation";
+import { useI18n } from "../../i18n";
 import { DimensionRadar, hasAnyScore } from "./components/DimensionRadar";
 import {
   FONT,
@@ -32,6 +33,7 @@ import {
 export default function EvaluationDashboard() {
   const navigate = useNavigate();
   const palette = useChartPalette();
+  const { t } = useI18n();
   const { data, loading, refreshing, error, reload } = useAsync(getEvaluationDashboard);
   const latest = data?.latest_task;
   const reportState = useAsync(
@@ -104,7 +106,7 @@ export default function EvaluationDashboard() {
 
   const recentColumns = [
     {
-      title: "任务",
+      title: t("任务"),
       dataIndex: "name",
       key: "name",
       ellipsis: true,
@@ -123,20 +125,20 @@ export default function EvaluationDashboard() {
       width: 155,
       render: (_: unknown, record: EvaluationTaskSummary) => (
         <span>
-          {AGENT_LABELS[record.agent_kind] ?? record.agent_kind}
+          {agentLabel(record.agent_kind)}
           <span className="muted-inline"> · {record.agent_version}</span>
         </span>
       ),
     },
     {
-      title: "状态",
+      title: t("状态"),
       dataIndex: "status",
       key: "status",
       width: 86,
       render: (value: string) => <StatusBadge status={value} />,
     },
     {
-      title: "综合分",
+      title: t("综合分"),
       dataIndex: "overall_score",
       key: "overall_score",
       width: 76,
@@ -146,7 +148,7 @@ export default function EvaluationDashboard() {
       ),
     },
     {
-      title: "通过率",
+      title: t("通过率"),
       dataIndex: "pass_rate",
       key: "pass_rate",
       width: 76,
@@ -159,19 +161,19 @@ export default function EvaluationDashboard() {
     <div>
       {error && data && <PageError message={error} onRetry={reload} />}
       <PageHeader
-        title="评测总览"
-        description="数据集化、可复现、可对比的 Agent 自动化评测"
+        title={t("评测总览")}
+        description={t("数据集化、可复现、可对比的 Agent 自动化评测")}
         extra={
           <>
             <Button icon={<ReloadOutlined />} loading={loading || refreshing} onClick={reload}>
-              刷新
+              {t("刷新")}
             </Button>
             <Button
               type="primary"
               icon={<PlusOutlined />}
               onClick={() => navigate("/evaluation/tasks?create=1")}
             >
-              新建评测
+              {t("新建评测")}
             </Button>
           </>
         }
@@ -179,44 +181,44 @@ export default function EvaluationDashboard() {
 
       <Row gutter={[16, 16]}>
         <Col xs={12} lg={6}>
-          <StatCard title="评测数据集" value={data.dataset_count} />
+          <StatCard title={t("评测数据集")} value={data.dataset_count} />
         </Col>
         <Col xs={12} lg={6}>
-          <StatCard title="评测任务" value={data.task_count} />
+          <StatCard title={t("评测任务")} value={data.task_count} />
         </Col>
         <Col xs={12} lg={6}>
           <StatCard
-            title="已完成"
+            title={t("已完成")}
             value={data.completed_count}
-            hint={`${data.running_count} 个进行中`}
+            hint={t("{count} 个进行中", { count: data.running_count })}
           />
         </Col>
         <Col xs={12} lg={6}>
-          <StatCard title="已评测用例" value={data.total_cases_evaluated} />
+          <StatCard title={t("已评测用例")} value={data.total_cases_evaluated} />
         </Col>
       </Row>
 
       <Row gutter={[16, 16]} style={{ marginTop: 16 }}>
         <Col xs={24} lg={10}>
           <Card
-            title="最近一次能力画像（适用维度）"
+            title={t("最近一次能力画像（适用维度）")}
             style={{ height: "100%" }}
             extra={
               latest ? (
-                <Link to={`/evaluation/tasks/${latest.task_id}`}>查看报告</Link>
+                <Link to={`/evaluation/tasks/${latest.task_id}`}>{t("查看报告")}</Link>
               ) : null
             }
           >
             {!latest ? (
               <EmptyState
-                title="还没有已完成的评测"
-                description="创建评测任务后，这里会展示七维能力雷达图。"
+                title={t("还没有已完成的评测")}
+                description={t("创建评测任务后，这里会展示七维能力雷达图。")}
                 action={
                   <Button
                     type="primary"
                     onClick={() => navigate("/evaluation/tasks?create=1")}
                   >
-                    新建评测
+                    {t("新建评测")}
                   </Button>
                 }
               />
@@ -237,39 +239,39 @@ export default function EvaluationDashboard() {
                     {formatScore(report.overall_score)}
                   </span>
                   <div>
-                    <div className="eval-score-hero__label">综合得分</div>
+                    <div className="eval-score-hero__label">{t("综合得分")}</div>
                     <div className="eval-score-hero__meta">
-                      {AGENT_LABELS[report.agent_kind] ?? report.agent_kind} ·{" "}
+                      {agentLabel(report.agent_kind)} ·{" "}
                       {report.agent_version} · {report.agent_model}
                     </div>
                   </div>
                   <Tag color={report.passed ? "green" : "red"}>
-                    {report.passed ? "达标" : "未达标"}
+                    {report.passed ? t("达标") : t("未达标")}
                   </Tag>
                 </div>
                 <DimensionRadar dimensions={report.dimensions} height={280} />
                 {report.weakest_dimension && (
                   <div className="chart-note">
-                    最薄弱维度：
-                    {report.dimensions[report.weakest_dimension]?.label ??
-                      report.weakest_dimension}
-                    （{formatScore(report.dimensions[report.weakest_dimension]?.score)}）
+                    {t("最薄弱维度：{dimension}（{score}）", {
+                      dimension: dimensionLabel(report.weakest_dimension),
+                      score: formatScore(report.dimensions[report.weakest_dimension]?.score),
+                    })}
                   </div>
                 )}
               </div>
             ) : (
               <EmptyState
-                title="证据不足，无法计算综合分"
-                description="所有维度均被标记为 N/A。请检查用例期望、工具与评审模型配置。"
+                title={t("证据不足，无法计算综合分")}
+                description={t("所有维度均被标记为 N/A。请检查用例期望、工具与评审模型配置。")}
               />
             )}
           </Card>
         </Col>
         <Col xs={24} lg={14}>
           <Card
-            title="最近评测"
+            title={t("最近评测")}
             style={{ height: "100%" }}
-            extra={<Link to="/evaluation/tasks">全部任务</Link>}
+            extra={<Link to="/evaluation/tasks">{t("全部任务")}</Link>}
           >
             <Table<EvaluationTaskSummary>
               rowKey="task_id"
@@ -282,7 +284,7 @@ export default function EvaluationDashboard() {
               onRow={(record) => ({
                 onClick: () => navigate(`/evaluation/tasks/${record.task_id}`),
               })}
-              locale={{ emptyText: <EmptyState title="还没有评测任务" /> }}
+              locale={{ emptyText: <EmptyState title={t("还没有评测任务")} /> }}
             />
           </Card>
         </Col>
@@ -290,16 +292,16 @@ export default function EvaluationDashboard() {
 
       <Row gutter={[16, 16]} style={{ marginTop: 16 }}>
         <Col xs={24} lg={14}>
-          <Card title="近期综合分">
+          <Card title={t("近期综合分")}>
             {barOption ? (
               <Chart option={barOption} style={{ height: 220 }} notMerge />
             ) : (
-              <EmptyState title="暂无已完成的评测" />
+              <EmptyState title={t("暂无已完成的评测")} />
             )}
           </Card>
         </Col>
         <Col xs={24} lg={10}>
-          <Card title="最新维度得分">
+          <Card title={t("最新维度得分")}>
             {report ? (
               <div className="dimension-list dimension-list--compact">
                 {Object.values(report.dimensions)
@@ -308,7 +310,7 @@ export default function EvaluationDashboard() {
                     <div className="dimension-row" key={dimension.key}>
                       <div className="dimension-row__head">
                         <span className="dimension-row__name">
-                          {dimension.label}
+                          {dimensionLabel(dimension.key)}
                         </span>
                         <span
                           className="dimension-row__meta"
@@ -330,7 +332,7 @@ export default function EvaluationDashboard() {
                   ))}
               </div>
             ) : (
-              <EmptyState title="暂无维度数据" />
+              <EmptyState title={t("暂无维度数据")} />
             )}
           </Card>
         </Col>

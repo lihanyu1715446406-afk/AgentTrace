@@ -1,5 +1,7 @@
 # AgentTrace（Python 版）
 
+**简体中文** | [English](README.en.md)
+
 基于 Multi-Agent 的 **AI Agent 自主诊断与优化平台**。
 
 > An Autonomous AI Agent Observability and Diagnosis Platform.
@@ -67,7 +69,7 @@ Planning 支持基于工具 schema 的计划生成、前序步骤结果引用及
 
 ## 界面预览
 
-界面默认深色主题，可在左下角一键切换浅色；以下截图均为默认深色界面。
+界面默认深色主题，可在左下角一键切换浅色，右上角切换界面语言（简体中文 / English / 日本語 / 한국어）；以下截图均为默认深色界面。
 
 | 页面 | 说明 |
 |---|---|
@@ -93,6 +95,19 @@ Planning 支持基于工具 schema 的计划生成、前序步骤结果引用及
 ![版本对比](docs/images/eval-compare.png)
 
 ![知识库](docs/images/knowledge.png)
+
+### 多语言界面
+
+Dashboard 支持 **简体中文、English (US)、日本語、한국어** 四种界面语言，在顶栏右上角的地球图标按钮即可随时切换（与深浅色模式一样即时生效），也可在「项目连接」弹窗的「界面语言」中切换：
+
+- 选择结果保存在浏览器 `localStorage`，刷新或下次打开自动恢复；首次访问按浏览器语言自动匹配，无法匹配时默认简体中文。
+- 导航、页面标题、表格、弹窗、表单校验、命令面板、图表图例与提示、状态标签、分页、数字与相对时间格式都会同步切换，Ant Design 组件语言也随之切换。
+- 后端返回的业务数据（如报告正文、数据集名称）保持原样展示；前端固定的枚举标签与维度名称会按当前语言翻译。
+- 零第三方依赖，基于 React Context 的轻量实现，翻译字典位于 `frontend/src/i18n/messages/`，缺失译文自动回退中文原文。
+
+![语言切换菜单](docs/images/i18n-language-menu.png)
+
+![English 界面总览](docs/images/i18n-overview-en.png)
 
 ## Evaluation Center
 
@@ -137,6 +152,7 @@ Python 3.12 · LangGraph · LangChain · FastAPI · SQLAlchemy(asyncio) · Postg
 - **反思与评估**：证据检查、一致性检查、有限重分析；Evaluation Center 提供数据集、异步批量评测、七维评分、独立 LLM 评审、报告、版本对比与 Markdown 导出。
 - **开放（REST + MCP）**：REST API 供 SDK / Dashboard 使用；MCP Server 把只读诊断工具开放给其他 Agent。
 - **展示（Dashboard）**：React Dashboard（总览 / Trace 浏览器 / Trace 详情 / AI 诊断 / 知识库 / Evaluation Center）。
+- **多语言（Dashboard）**：简体中文 / English (US) / 日本語 / 한국어 四种界面语言，顶栏与设置弹窗均可切换，偏好本地持久化，Ant Design 与 Intl 格式化同步。
 
 ## 技术亮点
 
@@ -155,7 +171,7 @@ agenttrace/
 │   └── alembic/        数据库迁移
 ├── sdk/agenttrace/     Python SDK（Tracer / Trace / Span / TraceCallbackHandler / HTTPExporter）
 ├── mcp_server/         MCP Server（只读诊断工具）
-├── frontend/           React Dashboard（Vite + AntD + ECharts）
+├── frontend/           React Dashboard（Vite + AntD + ECharts，含 i18n 多语言）
 ├── scripts/            演示脚本（seed / sdk_demo / mcp_client_demo / diagnose / memory / reflection / eval 等）
 ├── docs/               项目规划 + 开发进度 + Evaluation Center 文档
 ├── docker-compose.yml  一键部署

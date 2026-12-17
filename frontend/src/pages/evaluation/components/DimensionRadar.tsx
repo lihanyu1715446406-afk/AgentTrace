@@ -1,6 +1,7 @@
 import { Chart } from "../../../components/Chart";
 import type { DimensionScore } from "../../../types/evaluation";
-import { DIMENSION_KEYS, DIMENSION_LABELS } from "../../../types/evaluation";
+import { DIMENSION_KEYS, dimensionLabel } from "../../../types/evaluation";
+import { useI18n } from "../../../i18n";
 import { FONT, useChartPalette } from "../charts";
 
 export function DimensionRadar({
@@ -11,6 +12,7 @@ export function DimensionRadar({
   height?: number;
 }) {
   const palette = useChartPalette();
+  const { t } = useI18n();
 
   // 不把 N/A 画成 0：只对有证据的维度绘制雷达，N/A 维度在下方明确列出。
   const applicableKeys = DIMENSION_KEYS.filter(
@@ -18,16 +20,16 @@ export function DimensionRadar({
   );
   const plottedKeys = applicableKeys.length ? applicableKeys : DIMENSION_KEYS;
   const indicators = plottedKeys.map((key) => ({
-    name: DIMENSION_LABELS[key],
+    name: dimensionLabel(key),
     max: 100,
   }));
   const values = plottedKeys.map((key) => dimensions[key]?.score ?? 0);
   const notApplicable = DIMENSION_KEYS.filter(
     (key) => !plottedKeys.includes(key)
-  ).map((key) => DIMENSION_LABELS[key]);
+  ).map((key) => dimensionLabel(key));
   const tooltipLines = DIMENSION_KEYS.map((key) => {
     const dimension = dimensions[key];
-    return `${DIMENSION_LABELS[key]}：${
+    return `${dimensionLabel(key)}: ${
       dimension?.score == null ? "N/A" : dimension.score.toFixed(1)
     }`;
   });
@@ -58,7 +60,7 @@ export function DimensionRadar({
         data: [
           {
             value: values,
-            name: "能力得分",
+            name: t("能力得分"),
             lineStyle: { color: palette.brand, width: 2 },
             itemStyle: { color: palette.brand },
             areaStyle: { color: palette.brandSoft },
@@ -73,8 +75,10 @@ export function DimensionRadar({
       <Chart option={option} style={{ height }} notMerge />
       <div className="chart-note">
         {notApplicable.length
-          ? `N/A 维度未纳入雷达：${notApplicable.join("、")}；不参与综合评分，完整七维见右侧列表。`
-          : "七维能力均已有证据。"}
+          ? t("N/A 维度未纳入雷达：{list}；不参与综合评分，完整七维见右侧列表。", {
+              list: notApplicable.join(", "),
+            })
+          : t("七维能力均已有证据。")}
       </div>
     </div>
   );

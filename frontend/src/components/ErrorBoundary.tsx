@@ -1,5 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { Button, Result } from "antd";
+import { translate } from "../i18n";
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -29,11 +30,11 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     return (
       <Result
         status="error"
-        title="页面渲染出错"
-        subTitle={error.message || "发生了未预期的错误，请重试或切换其他页面。"}
+        title={translate("页面渲染出错")}
+        subTitle={error.message || translate("发生了未预期的错误，请重试或切换其他页面。")}
         extra={
           <Button type="primary" onClick={this.reset}>
-            重试
+            {translate("重试")}
           </Button>
         }
       />

@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Alert, Button, Card, Col, Empty, Row, Skeleton } from "antd";
+import { useI18n } from "../i18n";
 
 export type SkeletonPreset = "overview" | "table" | "detail" | "cards";
 
@@ -86,7 +87,7 @@ export function LoadingSkeleton({
 }
 
 export function PageError({
-  title = "加载失败",
+  title,
   message,
   onRetry,
 }: {
@@ -94,16 +95,17 @@ export function PageError({
   message: string;
   onRetry?: () => void;
 }) {
+  const { t } = useI18n();
   return (
     <Alert
       type="error"
       showIcon
-      message={title}
+      message={title ?? t("加载失败")}
       description={message}
       action={
         onRetry ? (
           <Button size="small" onClick={onRetry}>
-            重试
+            {t("重试")}
           </Button>
         ) : undefined
       }

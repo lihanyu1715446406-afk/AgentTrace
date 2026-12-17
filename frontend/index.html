@@ -24,6 +24,17 @@
         /* 存储不可用时保持默认深色 */
       }
     </script>
+    <script>
+      // 首屏渲染前按已保存语言设置 html lang，避免读屏器使用错误语言
+      try {
+        var storedLocale = localStorage.getItem("agenttrace_locale");
+        if (["en-US", "ja-JP", "ko-KR"].indexOf(storedLocale) !== -1) {
+          document.documentElement.lang = storedLocale;
+        }
+      } catch (e) {
+        /* 存储不可用时保持默认 zh-CN */
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>

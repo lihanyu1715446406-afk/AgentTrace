@@ -156,6 +156,32 @@
   max-width: 280px;
 }
 
+.lang-btn {
+  max-width: 160px;
+}
+
+.lang-btn__label {
+  display: inline-block;
+  max-width: 96px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+
+.lang-menu__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 148px;
+}
+
+.lang-menu__check {
+  font-size: 11px;
+  color: var(--at-brand);
+}
+
 .project-btn__name {
   display: inline-block;
   max-width: 170px;
@@ -1186,6 +1212,15 @@ textarea.mono-input {
 
   .project-btn__name {
     max-width: 92px;
+  }
+
+  .lang-btn {
+    max-width: 44px;
+    padding-inline: 11px;
+  }
+
+  .lang-btn__label {
+    display: none;
   }
 
   /* 窄屏：名称和耗时放在第一行，时间轴整行铺满，不再横向滚动 */

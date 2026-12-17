@@ -26,13 +26,14 @@ import { PageHeader } from "../components/PageHeader";
 import { JsonViewer } from "../components/JsonBlock";
 import { ReportContent, TraceLinks } from "../components/ReportContent";
 import { useToast } from "../components/ToastNotification";
+import { useI18n } from "../i18n";
 import { formatDateTime } from "../utils/format";
 import type { SupervisorResult } from "../types";
 
 const HISTORY_KEY = "agenttrace_diagnose_history";
 const HISTORY_LIMIT = 10;
 
-const EXAMPLES = [
+const EXAMPLE_KEYS = [
   "分析 trace tr-demo-001 为什么失败",
   "最近 7 天成本最高的模型是谁，主要花在哪里",
   "总结最近失败 Trace 的共同原因并给出优化建议",
@@ -71,6 +72,8 @@ function makeId(): string {
 
 export default function Diagnose() {
   const { projectId, apiKey, ready, openSettings } = useProject();
+  const { t } = useI18n();
+  const examples = EXAMPLE_KEYS.map((key) => t(key));
   const historyKey = `${HISTORY_KEY}:${projectId}`;
   const requestVersion = useRef(0);
   const { message } = useToast();
@@ -93,11 +96,11 @@ export default function Diagnose() {
     if (loading) return;
     if (!ready) {
       openSettings();
-      setError("请先选择项目并填写 API Key");
+      setError(t("请先选择项目并填写 API Key"));
       return;
     }
     if (!query.trim()) {
-      setError("请输入诊断问题");
+      setError(t("请输入诊断问题"));
       return;
     }
     setLoading(true);
@@ -145,15 +148,15 @@ export default function Diagnose() {
     } catch {
       // 忽略存储异常
     }
-    message.success("已清空本地诊断记录");
+    message.success(t("已清空本地诊断记录"));
   };
 
   const copyReport = async (text: string) => {
     try {
       await navigator.clipboard.writeText(text);
-      message.success("报告已复制");
+      message.success(t("报告已复制"));
     } catch {
-      message.error("复制失败，请手动选中复制");
+      message.error(t("复制失败，请手动选中复制"));
     }
   };
 
@@ -167,16 +170,16 @@ export default function Diagnose() {
   return (
     <div>
       <PageHeader
-        title="AI 诊断"
-        description="多 Agent 协同分析 Trace、错误与成本；诊断历史仅保存在当前浏览器，不会上传或持久化到服务端。"
+        title={t("AI 诊断")}
+        description={t("多 Agent 协同分析 Trace、错误与成本；诊断历史仅保存在当前浏览器，不会上传或持久化到服务端。")}
       />
 
-      <section className="page-canvas" aria-label="诊断问题">
+      <section className="page-canvas" aria-label={t("诊断问题")}>
         <div className="diagnose-console">
           <Input.TextArea
             className="console-input"
             rows={4}
-            placeholder="输入要诊断的问题，例如：分析 trace tr-demo-001 为什么失败"
+            placeholder={t("输入要诊断的问题，例如：分析 trace tr-demo-001 为什么失败")}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
@@ -188,7 +191,7 @@ export default function Diagnose() {
           />
           <div className="diagnose-console__foot">
             <div className="diagnose-examples">
-              {EXAMPLES.map((example) => (
+              {examples.map((example) => (
                 <button
                   type="button"
                   key={example}
@@ -201,16 +204,16 @@ export default function Diagnose() {
             </div>
             <div className="diagnose-console__actions">
               <Checkbox checked={remember} onChange={(event) => setRemember(event.target.checked)}>
-                复核通过后保存为项目记忆
+                {t("复核通过后保存为项目记忆")}
               </Checkbox>
-              <span className="muted-inline">Ctrl / ⌘ + Enter 提交</span>
+              <span className="muted-inline">{t("Ctrl / ⌘ + Enter 提交")}</span>
               <Button
                 type="primary"
                 icon={<ThunderboltOutlined />}
                 loading={loading}
                 onClick={run}
               >
-                开始诊断
+                {t("开始诊断")}
               </Button>
             </div>
           </div>
@@ -232,7 +235,7 @@ export default function Diagnose() {
           {loading && !result && (
             <Card>
               <div className="diagnose-loading">
-                <Spin /> <span className="muted-inline">多 Agent 正在协同分析…</span>
+                <Spin /> <span className="muted-inline">{t("多 Agent 正在协同分析…")}</span>
               </div>
             </Card>
           )}
@@ -240,8 +243,8 @@ export default function Diagnose() {
           {!loading && !result && (
             <Card>
               <EmptyState
-                title="还没有诊断结果"
-                description="提交问题后，这里会展示调度角色、分角色分析证据链与最终报告。"
+                title={t("还没有诊断结果")}
+                description={t("提交问题后，这里会展示调度角色、分角色分析证据链与最终报告。")}
               />
             </Card>
           )}
@@ -253,13 +256,13 @@ export default function Diagnose() {
               ))}
               {result.reflection && (
                 <Alert type={result.reflection.verified ? "success" : "warning"} showIcon
-                  message={result.reflection.verified ? "证据复核通过" : "部分结论仍需核实"}
+                  message={result.reflection.verified ? t("证据复核通过") : t("部分结论仍需核实")}
                   style={{ marginBottom: 12 }} />
               )}
-              <section className="diagnosis-pipeline" aria-label="Agent 协作调度管线">
+              <section className="diagnosis-pipeline" aria-label={t("Agent 协作调度管线")}>
                 <div className="diagnose-meta">
-                  <span className="muted-inline">任务类型</span>
-                  <Tag color="blue">{result.task_type ?? "未知"}</Tag>
+                  <span className="muted-inline">{t("任务类型")}</span>
+                  <Tag color="blue">{result.task_type ?? t("未知")}</Tag>
                 </div>
                 <div className="pipeline-nodes">
                   <span className="pipeline-node pipeline-node--supervisor">Supervisor</span>
@@ -270,12 +273,12 @@ export default function Diagnose() {
                       <ArrowRightOutlined aria-hidden className="muted-inline" />
                       <button type="button" className={`pipeline-node${failed ? " pipeline-node--error" : ""}`}
                         disabled={!indexes.length} onClick={() => focusSection(`diagnosis-analysis-${indexes[0]}`)}>
-                        <span>{role}</span><small>{!indexes.length ? "无分析结果" : failed ? "分析异常" : "查看分析"}</small>
+                        <span>{role}</span><small>{!indexes.length ? t("无分析结果") : failed ? t("分析异常") : t("查看分析")}</small>
                       </button>
                     </div>;
                   })}
                   <ArrowRightOutlined aria-hidden className="muted-inline" />
-                  <button type="button" className="pipeline-node" onClick={() => focusSection("diagnosis-report")}>最终报告</button>
+                  <button type="button" className="pipeline-node" onClick={() => focusSection("diagnosis-report")}>{t("最终报告")}</button>
                 </div>
               </section>
 
@@ -289,7 +292,7 @@ export default function Diagnose() {
                   title={
                     <Space size={8}>
                       <Tag color="geekblue">{analysis.role}</Tag>
-                      <span className="muted-inline">角色分析</span>
+                      <span className="muted-inline">{t("角色分析")}</span>
                     </Space>
                   }
                   style={{ marginBottom: 12 }}
@@ -303,7 +306,7 @@ export default function Diagnose() {
                     </ul>
                   )}
                   {Object.keys(analysis.data ?? {}).length > 0 && (
-                    <JsonViewer label="证据链 data" value={analysis.data} />
+                    <JsonViewer label={t("证据链 data")} value={analysis.data} />
                   )}
                   {analysis.error && (
                     <Alert
@@ -320,7 +323,7 @@ export default function Diagnose() {
                 id="diagnosis-report"
                 tabIndex={-1}
                 size="small"
-                title="最终报告"
+                title={t("最终报告")}
                 extra={
                   <Button
                     size="small"
@@ -328,7 +331,7 @@ export default function Diagnose() {
                     icon={<CopyOutlined />}
                     onClick={() => copyReport(result.final_report)}
                   >
-                    复制报告
+                    {t("复制报告")}
                   </Button>
                 }
               >
@@ -344,7 +347,7 @@ export default function Diagnose() {
             title={
               <Space size={6}>
                 <HistoryOutlined />
-                <span>本地诊断记录</span>
+                <span>{t("本地诊断记录")}</span>
               </Space>
             }
             extra={
@@ -355,18 +358,20 @@ export default function Diagnose() {
                   icon={<ClearOutlined />}
                   onClick={clearHistory}
                 >
-                  清空
+                  {t("清空")}
                 </Button>
               ) : null
             }
           >
             <div className="muted-inline diagnose-history__note">
-              仅保存在当前浏览器的 localStorage，最多保留最近 {HISTORY_LIMIT} 条。
+              {t("仅保存在当前浏览器的 localStorage，最多保留最近 {limit} 条。", {
+                limit: HISTORY_LIMIT,
+              })}
             </div>
             {history.length === 0 ? (
               <Empty
                 image={Empty.PRESENTED_IMAGE_SIMPLE}
-                description="本次浏览器还没有诊断记录"
+                description={t("本次浏览器还没有诊断记录")}
               />
             ) : (
               <div className="diagnose-history">

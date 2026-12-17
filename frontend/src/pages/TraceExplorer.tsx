@@ -15,15 +15,9 @@ import { PageHeader } from "../components/PageHeader";
 import { StatusBadge } from "../components/StatusTag";
 import { TimeText } from "../components/TimeText";
 import { useToast } from "../components/ToastNotification";
+import { useI18n } from "../i18n";
 import { formatDuration } from "../utils/format";
 import type { TraceSummary } from "../types";
-
-const STATUS_OPTIONS = [
-  { value: "all", label: "全部状态" },
-  { value: "success", label: "成功" },
-  { value: "failed", label: "失败" },
-  { value: "running", label: "运行中" },
-];
 
 function matchesStatus(trace: TraceSummary, status: string): boolean {
   if (status === "all") return true;
@@ -38,11 +32,21 @@ function isFailed(status: string): boolean {
 export default function TraceExplorer() {
   const { projectId, apiKey, ready, openSettings } = useProject();
   const { message } = useToast();
+  const { t } = useI18n();
   const navigate = useNavigate();
   const { params, update } = useUrlState();
+  const statusOptions = useMemo(
+    () => [
+      { value: "all", label: t("全部状态") },
+      { value: "success", label: t("成功") },
+      { value: "failed", label: t("失败") },
+      { value: "running", label: t("运行中") },
+    ],
+    [t]
+  );
   const search = params.get("q") ?? "";
   const requestedStatus = params.get("status") ?? "all";
-  const status = STATUS_OPTIONS.some((item) => item.value === requestedStatus) ? requestedStatus : "all";
+  const status = statusOptions.some((item) => item.value === requestedStatus) ? requestedStatus : "all";
 
   const { data, loading, refreshing, error, reload } = useAsync<TraceSummary[]>(
     () =>
@@ -68,9 +72,9 @@ export default function TraceExplorer() {
   const copyId = async (traceId: string) => {
     try {
       await navigator.clipboard.writeText(traceId);
-      message.success("已复制 Trace ID");
+      message.success(t("已复制 Trace ID"));
     } catch {
-      message.error("复制失败，请手动选中复制");
+      message.error(t("复制失败，请手动选中复制"));
     }
   };
 
@@ -90,13 +94,13 @@ export default function TraceExplorer() {
           >
             {v}
           </Link>
-          <Tooltip title="复制 Trace ID">
+          <Tooltip title={t("复制 Trace ID")}>
             <Button
               type="text"
               size="small"
               className="copy-btn"
               icon={<CopyOutlined />}
-              aria-label={`复制 Trace ID ${v}`}
+              aria-label={t("复制 Trace ID {id}", { id: v })}
               onClick={(e) => {
                 e.stopPropagation();
                 void copyId(v);
@@ -106,16 +110,16 @@ export default function TraceExplorer() {
         </div>
       ),
     },
-    { title: "名称", dataIndex: "name", key: "name", ellipsis: true },
+    { title: t("名称"), dataIndex: "name", key: "name", ellipsis: true },
     {
-      title: "状态",
+      title: t("状态"),
       dataIndex: "status",
       key: "status",
       width: 100,
       render: (s: string) => <StatusBadge status={s} />,
     },
     {
-      title: "开始时间",
+      title: t("开始时间"),
       dataIndex: "started_at",
       key: "started_at",
       width: 130,
@@ -125,7 +129,7 @@ export default function TraceExplorer() {
       render: (v: string) => <TimeText value={v} />,
     },
     {
-      title: "耗时",
+      title: t("耗时"),
       dataIndex: "duration_ms",
       key: "duration_ms",
       width: 110,
@@ -140,16 +144,16 @@ export default function TraceExplorer() {
     return (
       <div>
         <PageHeader
-          title="Trace 浏览器"
-          description="浏览当前项目最近采集的 Trace 与执行状态。"
+          title={t("Trace 浏览器")}
+          description={t("浏览当前项目最近采集的 Trace 与执行状态。")}
         />
         <div className="page-canvas">
           <EmptyState
-            title="先连接一个项目"
-            description="在右上角选择项目并填写 API Key，即可浏览已采集的 Trace。"
+            title={t("先连接一个项目")}
+            description={t("在右上角选择项目并填写 API Key，即可浏览已采集的 Trace。")}
             action={
               <Button type="primary" onClick={openSettings}>
-                配置连接
+                {t("配置连接")}
               </Button>
             }
           />
@@ -162,11 +166,11 @@ export default function TraceExplorer() {
 
   if (error && !data) {
     const hint = error.includes("401")
-      ? "API Key 与所选项目不匹配，请在右上角重新配置。"
+      ? t("API Key 与所选项目不匹配，请在右上角重新配置。")
       : error;
     return (
       <div>
-        <PageHeader title="Trace 浏览器" />
+        <PageHeader title={t("Trace 浏览器")} />
         <PageError message={hint} onRetry={reload} />
       </div>
     );
@@ -176,11 +180,11 @@ export default function TraceExplorer() {
     <div>
       {error && data && <PageError message={error} onRetry={reload} />}
       <PageHeader
-        title="Trace 浏览器"
-        description="点击任意行进入详情，也可用行尾的复制按钮快速取走 Trace ID。"
+        title={t("Trace 浏览器")}
+        description={t("点击任意行进入详情，也可用行尾的复制按钮快速取走 Trace ID。")}
         extra={
           <Button icon={<ReloadOutlined />} loading={loading || refreshing} onClick={reload}>
-            刷新
+            {t("刷新")}
           </Button>
         }
       />
@@ -190,7 +194,7 @@ export default function TraceExplorer() {
           <Input
             allowClear
             prefix={<SearchOutlined style={{ color: "var(--at-muted)" }} />}
-            placeholder="按名称或 Trace ID 搜索"
+            placeholder={t("按名称或 Trace ID 搜索")}
             className="explorer-toolbar__search"
             value={search}
             onChange={(e) => update({ q: e.target.value || undefined })}
@@ -199,12 +203,14 @@ export default function TraceExplorer() {
             style={{ width: 140 }}
             value={status}
             onChange={(value) => update({ status: value === "all" ? undefined : value })}
-            options={STATUS_OPTIONS}
-            aria-label="状态筛选"
+            options={statusOptions}
+            aria-label={t("状态筛选")}
           />
           <span className="muted-inline tnum">
-            共 {traces.length} 条
-            {data && traces.length !== data.length ? `（全部 ${data.length} 条）` : ""}
+            {t("共 {count} 条", { count: traces.length })}
+            {data && traces.length !== data.length
+              ? ` ${t("（全部 {count} 条）", { count: data.length })}`
+              : ""}
           </span>
         </div>
 
@@ -221,18 +227,18 @@ export default function TraceExplorer() {
             pageSize: 20,
             showSizeChanger: true,
             pageSizeOptions: [20, 50, 100],
-            showTotal: (total) => `共 ${total} 条`,
+            showTotal: (total) => t("共 {total} 条", { total }),
           }}
           size="small"
           scroll={{ x: 720 }}
           locale={{
             emptyText: (
               <EmptyState
-                title={data && data.length > 0 ? "没有匹配的 Trace" : "还没有 Trace"}
+                title={data && data.length > 0 ? t("没有匹配的 Trace") : t("还没有 Trace")}
                 description={
                   data && data.length > 0
-                    ? "试试清空搜索条件或切换状态筛选。"
-                    : "SDK 采集到数据后会自动出现在这里。"
+                    ? t("试试清空搜索条件或切换状态筛选。")
+                    : t("SDK 采集到数据后会自动出现在这里。")
                 }
               />
             ),

@@ -36,29 +36,28 @@ import {
 import { PageHeader } from "../../components/PageHeader";
 import { StatusBadge } from "../../components/StatusTag";
 import { TimeText } from "../../components/TimeText";
+import { useI18n } from "../../i18n";
 import type {
   AgentCatalogItem,
   DatasetSummary,
   EvaluationTaskSummary,
 } from "../../types/evaluation";
-import { AGENT_LABELS, TASK_STATUS_LABELS } from "../../types/evaluation";
+import {
+  AGENT_LABELS,
+  agentLabel,
+  taskStatusOptions,
+} from "../../types/evaluation";
 import { formatPercent, formatScore, scoreColor } from "./charts";
 import { CreateTaskModal } from "./components/CreateTaskModal";
 
-const STATUS_OPTIONS = [
-  { value: "", label: "全部状态" },
-  ...Object.entries(TASK_STATUS_LABELS).map(([value, label]) => ({
-    value,
-    label,
-  })),
-];
-
 export default function EvaluationTaskList() {
   const navigate = useNavigate();
+  const { t } = useI18n();
   const [searchParams, setSearchParams] = useSearchParams();
   const { update } = useUrlState();
+  const statusOptions = taskStatusOptions();
   const requestedStatus = searchParams.get("status") ?? "";
-  const status = STATUS_OPTIONS.some((item) => item.value === requestedStatus) ? requestedStatus : "";
+  const status = statusOptions.some((item) => item.value === requestedStatus) ? requestedStatus : "";
   const datasetFilter = searchParams.get("dataset_id") || undefined;
   const agentFilter = searchParams.get("agent_kind") || undefined;
   const keyword = searchParams.get("q") ?? "";
@@ -134,7 +133,7 @@ export default function EvaluationTaskList() {
 
   const columns = [
     {
-      title: "任务",
+      title: t("任务"),
       dataIndex: "name",
       key: "name",
       ellipsis: true,
@@ -148,7 +147,7 @@ export default function EvaluationTaskList() {
       width: 160,
       render: (_: unknown, record: EvaluationTaskSummary) => (
         <div>
-          <div>{AGENT_LABELS[record.agent_kind] ?? record.agent_kind}</div>
+          <div>{agentLabel(record.agent_kind)}</div>
           <div className="muted-inline">
             {record.agent_version} · {record.agent_model}
           </div>
@@ -156,7 +155,7 @@ export default function EvaluationTaskList() {
       ),
     },
     {
-      title: "数据集",
+      title: t("数据集"),
       dataIndex: "dataset_id",
       key: "dataset_id",
       width: 120,
@@ -164,7 +163,7 @@ export default function EvaluationTaskList() {
       render: (value: string) => datasetNames.get(value) ?? value,
     },
     {
-      title: "状态",
+      title: t("状态"),
       key: "status",
       width: 130,
       render: (_: unknown, record: EvaluationTaskSummary) => (
@@ -183,7 +182,7 @@ export default function EvaluationTaskList() {
       ),
     },
     {
-      title: "综合分",
+      title: t("综合分"),
       dataIndex: "overall_score",
       key: "overall_score",
       width: 80,
@@ -195,7 +194,7 @@ export default function EvaluationTaskList() {
       ),
     },
     {
-      title: "通过率",
+      title: t("通过率"),
       dataIndex: "pass_rate",
       key: "pass_rate",
       width: 80,
@@ -203,7 +202,7 @@ export default function EvaluationTaskList() {
       render: (value: number | null) => formatPercent(value),
     },
     {
-      title: "用例",
+      title: t("用例"),
       key: "cases",
       width: 80,
       align: "right" as const,
@@ -213,14 +212,14 @@ export default function EvaluationTaskList() {
           : `0/${record.total_cases}`,
     },
     {
-      title: "创建时间",
+      title: t("创建时间"),
       dataIndex: "created_at",
       key: "created_at",
       width: 100,
       render: (value: string) => <TimeText value={value} />,
     },
     {
-      title: "操作",
+      title: t("操作"),
       key: "actions",
       width: 210,
       render: (_: unknown, record: EvaluationTaskSummary) => {
@@ -239,7 +238,7 @@ export default function EvaluationTaskList() {
                   )
                 }
               >
-                启动
+                {t("启动")}
               </Button>
             )}
             {["queued", "running"].includes(record.status) && (
@@ -253,7 +252,7 @@ export default function EvaluationTaskList() {
                   )
                 }
               >
-                暂停
+                {t("暂停")}
               </Button>
             )}
             {record.status === "paused" && (
@@ -267,7 +266,7 @@ export default function EvaluationTaskList() {
                   )
                 }
               >
-                恢复
+                {t("恢复")}
               </Button>
             )}
             {["queued", "running", "paused"].includes(record.status) && (
@@ -282,7 +281,7 @@ export default function EvaluationTaskList() {
                   )
                 }
               >
-                取消
+                {t("取消")}
               </Button>
             )}
             {record.status === "completed" && (
@@ -293,12 +292,12 @@ export default function EvaluationTaskList() {
                   navigate(`/evaluation/tasks/${record.task_id}`)
                 }
               >
-                报告
+                {t("报告")}
               </Button>
             )}
             <Popconfirm
-              title="删除评测任务？"
-              description="会同时删除逐用例结果，Trace 证据保留。"
+              title={t("删除评测任务？")}
+              description={t("会同时删除逐用例结果，Trace 证据保留。")}
               onConfirm={() =>
                 runAction(record.task_id, () =>
                   deleteEvaluationTask(record.task_id)
@@ -320,19 +319,19 @@ export default function EvaluationTaskList() {
     <div>
       {error && tasks && <PageError message={error} onRetry={reload} />}
       <PageHeader
-        title="评测任务"
-        description="运行中的任务每 3 秒自动刷新进度；所有操作都会真实调用后端接口。"
+        title={t("评测任务")}
+        description={t("运行中的任务每 3 秒自动刷新进度；所有操作都会真实调用后端接口。")}
         extra={
           <>
             <Button icon={<ReloadOutlined />} loading={loading || refreshing} onClick={reload}>
-              刷新
+              {t("刷新")}
             </Button>
             <Button
               type="primary"
               icon={<PlusOutlined />}
               onClick={() => setCreateOpen(true)}
             >
-              新建评测
+              {t("新建评测")}
             </Button>
           </>
         }
@@ -352,7 +351,7 @@ export default function EvaluationTaskList() {
         <Alert
           type="warning"
           showIcon
-          message="数据集列表加载失败"
+          message={t("数据集列表加载失败")}
           description={datasetsState.error}
           style={{ marginBottom: 12 }}
         />
@@ -360,7 +359,7 @@ export default function EvaluationTaskList() {
       <div className="explorer-toolbar">
         <Input
           allowClear
-          placeholder="按任务名或 ID 搜索"
+          placeholder={t("按任务名或 ID 搜索")}
           style={{ width: 240 }}
           value={keyword}
           onChange={(e) => update({ q: e.target.value || undefined })}
@@ -369,16 +368,16 @@ export default function EvaluationTaskList() {
           style={{ width: 140 }}
           value={status}
           onChange={(value) => update({ status: value || undefined })}
-          aria-label="任务状态筛选"
-          options={STATUS_OPTIONS}
+          aria-label={t("任务状态筛选")}
+          options={statusOptions}
         />
         <Select
           style={{ width: 190 }}
           allowClear
-          placeholder="全部数据集"
+          placeholder={t("全部数据集")}
           value={datasetFilter}
           onChange={(value) => update({ dataset_id: value })}
-          aria-label="任务数据集筛选"
+          aria-label={t("任务数据集筛选")}
           options={datasets.map((dataset) => ({
             value: dataset.dataset_id,
             label: dataset.name,
@@ -387,22 +386,22 @@ export default function EvaluationTaskList() {
         <Select
           style={{ width: 190 }}
           allowClear
-          placeholder="全部 Agent"
+          placeholder={t("全部 Agent")}
           value={agentFilter}
           onChange={(value) => update({ agent_kind: value })}
-          aria-label="任务 Agent 筛选"
+          aria-label={t("任务 Agent 筛选")}
           options={(agents.length
             ? agents
-            : Object.entries(AGENT_LABELS).map(([kind, label]) => ({
+            : Object.keys(AGENT_LABELS).map((kind) => ({
                 kind,
-                label,
+                label: agentLabel(kind),
                 description: "",
                 default_tools: [],
                 supports_planning: false,
               }))
           ).map((agent) => ({ value: agent.kind, label: agent.label }))}
         />
-        <span className="muted-inline tnum">共 {filtered.length} 个任务</span>
+        <span className="muted-inline tnum">{t("共 {count} 个任务", { count: filtered.length })}</span>
       </div>
       <Table<EvaluationTaskSummary>
         rowKey="task_id"
@@ -411,11 +410,11 @@ export default function EvaluationTaskList() {
         pagination={{
           pageSize: 20,
           showSizeChanger: true,
-          showTotal: (total) => `共 ${total} 个任务`,
+          showTotal: (total) => t("共 {total} 个任务", { total }),
         }}
         size="small"
         scroll={{ x: 1100 }}
-        locale={{ emptyText: <EmptyState title="还没有评测任务" /> }}
+        locale={{ emptyText: <EmptyState title={t("还没有评测任务")} /> }}
       />
 
       <CreateTaskModal

@@ -8,6 +8,7 @@ import {
 } from "@ant-design/icons";
 import type { SpanDetail } from "../types";
 import { formatDuration, formatOffset } from "../utils/format";
+import { useI18n } from "../i18n";
 
 interface TypeMeta {
   label: string;
@@ -155,6 +156,7 @@ export function TraceWaterfall({
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
   const [activeType, setActiveType] = useState<string | null>(null);
   const timeline = useRef<HTMLDivElement>(null);
+  const { t } = useI18n();
 
   const parsedTraceStart = Date.parse(traceStartedAt);
   const spanStarts = spans
@@ -235,7 +237,7 @@ export function TraceWaterfall({
       {(showLegend || hasChildSpans) && (
         <div className="ws-toolbar">
           {showLegend ? (
-            <div className="ws-legend" aria-label="Span 类型图例">
+            <div className="ws-legend" aria-label={t("Span 类型图例")}>
               {presentTypes.map((type) => {
                 const meta = metaOf(type);
                 return (
@@ -244,7 +246,7 @@ export function TraceWaterfall({
                     className="ws-legend__item"
                     key={type}
                     aria-pressed={activeType === type}
-                    aria-label={`高亮 ${meta.label} Span`}
+                    aria-label={t("高亮 {type} Span", { type: meta.label })}
                     onClick={() => setActiveType((current) => current === type ? null : type)}
                   >
                     <span
@@ -270,7 +272,7 @@ export function TraceWaterfall({
                 onClick={() => setCollapsed(new Set(collapsibleIds))}
                 disabled={allCollapsed}
               >
-                全部折叠
+                {t("全部折叠")}
               </Button>
               <Button
                 type="text"
@@ -279,7 +281,7 @@ export function TraceWaterfall({
                 onClick={() => setCollapsed(new Set())}
                 disabled={collapsed.size === 0}
               >
-                全部展开
+                {t("全部展开")}
               </Button>
             </div>
           )}
@@ -318,7 +320,7 @@ export function TraceWaterfall({
                 </span>
               ))}
             </div>
-            <div className="ws-dur ws-head">耗时 / 占比</div>
+            <div className="ws-dur ws-head">{t("耗时 / 占比")}</div>
           </div>
 
           {rows.map((row) => {
@@ -335,11 +337,16 @@ export function TraceWaterfall({
             const hasChildren = node.children.length > 0;
             const isCollapsed = collapsed.has(span.span_id);
             const selected = selectedId === span.span_id;
-            const label = `${span.name}，${meta.label}，耗时 ${formatDuration(
-              node.duration
-            )}，开始于 +${formatOffset(offset)}${failed ? "，失败" : ""}${
-              hasChildren ? `，含 ${node.children.length} 个子 Span` : ""
-            }`;
+            const label = [
+              span.name,
+              meta.label,
+              formatDuration(node.duration),
+              `+${formatOffset(offset)}`,
+              ...(failed ? [t("失败")] : []),
+              ...(hasChildren
+                ? [t("{count} 个子 Span", { count: node.children.length })]
+                : []),
+            ].join(" · ");
 
             return (
               <div
@@ -379,9 +386,9 @@ export function TraceWaterfall({
                     <button
                       type="button"
                       className="ws-toggle"
-                      aria-label={isCollapsed ? "展开子 Span" : "折叠子 Span"}
+                      aria-label={isCollapsed ? t("展开子 Span") : t("折叠子 Span")}
                       aria-expanded={!isCollapsed}
-                      title={isCollapsed ? "展开子 Span" : "折叠子 Span"}
+                      title={isCollapsed ? t("展开子 Span") : t("折叠子 Span")}
                       onClick={(e) => {
                         e.stopPropagation();
                         toggle(span.span_id);
@@ -404,7 +411,7 @@ export function TraceWaterfall({
                   {hasChildren && (
                     <span className="ws-name__count tnum">{node.children.length}</span>
                   )}
-                  {failed && <span className="ws-flag">失败</span>}
+                  {failed && <span className="ws-flag">{t("失败")}</span>}
                 </div>
 
                 <div className="ws-track">
@@ -423,7 +430,7 @@ export function TraceWaterfall({
                         <div>
                           {meta.label} · {formatDuration(node.duration)}
                         </div>
-                        <div>开始于 +{formatOffset(offset)}</div>
+                        <div>{t("开始于 +{offset}", { offset: formatOffset(offset) })}</div>
                       </div>
                     }
                   >
@@ -441,7 +448,7 @@ export function TraceWaterfall({
 
                 <div className="ws-dur">
                   <span>{formatDuration(node.duration)}</span>
-                  <span className="ws-dur__share" title="占 Trace 总耗时；并行 Span 占比不相加">
+                  <span className="ws-dur__share" title={t("占 Trace 总耗时；并行 Span 占比不相加")}>
                     {traceDuration != null && traceDuration > 0 ? `${(node.duration / traceDuration * 100).toFixed(1)}%` : "—"}
                   </span>
                 </div>

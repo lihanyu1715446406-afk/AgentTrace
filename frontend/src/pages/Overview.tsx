@@ -12,18 +12,12 @@ import { StatusBadge } from "../components/StatusTag";
 import { TimeText } from "../components/TimeText";
 import { Chart } from "../components/Chart";
 import { useChartPalette, type ChartPalette } from "../utils/echarts";
+import { useI18n } from "../i18n";
 import { formatCost, formatDuration, formatNumber } from "../utils/format";
 import type { Overview as OverviewData, RecentTrace } from "../types";
 
 type RangeDays = 7 | 14 | 30;
 type RecentFilter = "all" | "failed" | "running";
-
-const AUTO_REFRESH_OPTIONS = [
-  { value: 0, label: "关闭" },
-  { value: 15, label: "15 秒" },
-  { value: 30, label: "30 秒" },
-  { value: 60, label: "60 秒" },
-];
 
 function isFailed(status: string): boolean {
   return status === "failed" || status === "error";
@@ -49,6 +43,16 @@ function tooltipStyle(p: ChartPalette) {
 export default function Overview() {
   const navigate = useNavigate();
   const palette = useChartPalette();
+  const { t, locale } = useI18n();
+  const autoRefreshOptions = useMemo(
+    () => [
+      { value: 0, label: t("关闭") },
+      { value: 15, label: t("15 秒") },
+      { value: 30, label: t("30 秒") },
+      { value: 60, label: t("60 秒") },
+    ],
+    [t]
+  );
   const { data, loading, refreshing, error, reload } = useAsync<OverviewData>(() =>
     apiGet<OverviewData>("/overview")
   );
@@ -82,7 +86,7 @@ export default function Overview() {
     const hasOther = otherCounts.some((v) => v > 0);
     const series = [
       {
-        name: "成功",
+        name: t("成功"),
         type: "bar",
         emphasis: { focus: "series" },
         stack: "traces",
@@ -96,7 +100,7 @@ export default function Overview() {
         },
       },
       {
-        name: "失败",
+        name: t("失败"),
         type: "bar",
         emphasis: { focus: "series" },
         stack: "traces",
@@ -112,7 +116,7 @@ export default function Overview() {
     ];
     if (hasOther) {
       series.push({
-        name: "其他状态",
+        name: t("其他状态"),
         type: "bar",
         emphasis: { focus: "series" },
         stack: "traces",
@@ -162,7 +166,7 @@ export default function Overview() {
       },
       series,
     };
-  }, [palette, windowDaily, range]);
+  }, [palette, windowDaily, range, t]);
 
   const costTrend = useMemo(() => {
     const p = palette;
@@ -199,7 +203,7 @@ export default function Overview() {
       },
       series: [
         {
-          name: "成本",
+          name: t("成本"),
           type: "line",
           data: windowDaily.map((d) => (d.cost == null ? null : Number(d.cost))),
           showSymbol: costPoints > 0 && costPoints <= 14,
@@ -211,7 +215,7 @@ export default function Overview() {
         },
       ],
     };
-  }, [palette, windowDaily, range]);
+  }, [palette, windowDaily, range, t]);
 
   const modelRows = useMemo(() => {
     if (!data) return [];
@@ -279,23 +283,23 @@ export default function Overview() {
         </Link>
       ),
     },
-    { title: "名称", dataIndex: "name", key: "name", ellipsis: true },
+    { title: t("名称"), dataIndex: "name", key: "name", ellipsis: true },
     {
-      title: "状态",
+      title: t("状态"),
       dataIndex: "status",
       key: "status",
       width: 86,
       render: (s: string) => <StatusBadge status={s} />,
     },
     {
-      title: "开始时间",
+      title: t("开始时间"),
       dataIndex: "started_at",
       key: "started_at",
       width: 110,
       render: (v: string) => <TimeText value={v} />,
     },
     {
-      title: "耗时",
+      title: t("耗时"),
       dataIndex: "duration_ms",
       key: "duration_ms",
       width: 90,
@@ -308,26 +312,28 @@ export default function Overview() {
     <div>
       {error && data && <PageError message={error} onRetry={reload} />}
       <PageHeader
-        title="运行概况"
-        description="总量为全部时间累计，趋势按天聚合；自动刷新仅重复请求同一接口。"
+        title={t("运行概况")}
+        description={t("总量为全部时间累计，趋势按天聚合；自动刷新仅重复请求同一接口。")}
         extra={
           <Space size={8} wrap>
             <span className="muted-inline tnum">
               {lastRefresh
-                ? `最后刷新 ${lastRefresh.toLocaleTimeString("zh-CN", { hour12: false })}`
+                ? t("最后刷新 {time}", {
+                    time: lastRefresh.toLocaleTimeString(locale, { hour12: false }),
+                  })
                 : loading
-                  ? "加载中…"
-                  : "尚未刷新"}
+                  ? t("加载中…")
+                  : t("尚未刷新")}
             </span>
             <Space size={6}>
-              <span className="toolbar-label">自动刷新</span>
+              <span className="toolbar-label">{t("自动刷新")}</span>
               <Select
                 size="small"
                 value={refreshSec}
                 onChange={setRefreshSec}
-                options={AUTO_REFRESH_OPTIONS}
+                options={autoRefreshOptions}
                 style={{ width: 86 }}
-                aria-label="自动刷新间隔"
+                aria-label={t("自动刷新间隔")}
               />
             </Space>
             <Button
@@ -336,7 +342,7 @@ export default function Overview() {
               loading={loading || refreshing}
               onClick={reload}
             >
-              刷新
+              {t("刷新")}
             </Button>
           </Space>
         }
@@ -344,35 +350,38 @@ export default function Overview() {
 
       <Row gutter={[16, 16]}>
         <Col xs={12} sm={8} xl={4}>
-          <StatCard title="Trace 总数" value={formatNumber(data.total_traces)} />
+          <StatCard title={t("Trace 总数")} value={formatNumber(data.total_traces)} />
         </Col>
         <Col xs={12} sm={8} xl={4}>
           <StatCard
-            title="失败率"
+            title={t("失败率")}
             value={failureRateText}
             suffix={failureRate == null ? undefined : "%"}
             tone={data.failed_traces > 0 ? "critical" : "default"}
-            hint={`${formatNumber(data.failed_traces)} / ${formatNumber(data.total_traces)} 条失败`}
+            hint={t("{failed} / {total} 条失败", {
+              failed: formatNumber(data.failed_traces),
+              total: formatNumber(data.total_traces),
+            })}
           />
         </Col>
         <Col xs={12} sm={8} xl={4}>
-          <StatCard title="Span 总数" value={formatNumber(data.total_spans)} />
+          <StatCard title={t("Span 总数")} value={formatNumber(data.total_spans)} />
         </Col>
         <Col xs={12} sm={8} xl={4}>
-          <StatCard title="项目数" value={formatNumber(data.total_projects)} />
+          <StatCard title={t("项目数")} value={formatNumber(data.total_projects)} />
         </Col>
         <Col xs={12} sm={8} xl={4}>
-          <StatCard title="Token 总数" value={formatNumber(data.total_tokens)} />
+          <StatCard title={t("Token 总数")} value={formatNumber(data.total_tokens)} />
         </Col>
         <Col xs={12} sm={8} xl={4}>
-          <StatCard title="总成本" prefix={dollarIndex >= 0 ? costText.slice(0, dollarIndex + 1) : undefined} value={dollarIndex >= 0 ? costText.slice(dollarIndex + 1) : costText} />
+          <StatCard title={t("总成本")} prefix={dollarIndex >= 0 ? costText.slice(0, dollarIndex + 1) : undefined} value={dollarIndex >= 0 ? costText.slice(dollarIndex + 1) : costText} />
         </Col>
       </Row>
 
       <Row gutter={[16, 16]} style={{ marginTop: 16 }}>
         <Col xs={24} lg={16}>
           <Card
-            title="调用量趋势"
+            title={t("调用量趋势")}
             style={{ height: "100%" }}
             extra={
               <Segmented
@@ -380,9 +389,9 @@ export default function Overview() {
                 value={range}
                 onChange={(v) => setRange(v as RangeDays)}
                 options={[
-                  { label: "7 天", value: 7 },
-                  { label: "14 天", value: 14 },
-                  { label: "30 天", value: 30 },
+                  { label: t("7 天"), value: 7 },
+                  { label: t("14 天"), value: 14 },
+                  { label: t("30 天"), value: 30 },
                 ]}
               />
             }
@@ -391,22 +400,22 @@ export default function Overview() {
               <Chart option={traceTrend} style={{ height: 260 }} notMerge />
             ) : (
               <EmptyState
-                title="这个时间窗口还没有调用"
-                description="切换到更长的窗口，或等 SDK 上报新的 Trace。"
+                title={t("这个时间窗口还没有调用")}
+                description={t("切换到更长的窗口，或等 SDK 上报新的 Trace。")}
               />
             )}
             <table className="sr-only">
               <caption>
-                近 {range} 天每日调用量、Token 与成本
+                {t("近 {range} 天每日调用量、Token 与成本", { range })}
               </caption>
               <thead>
                 <tr>
-                  <th>日期</th>
-                  <th>成功</th>
-                  <th>失败</th>
-                  <th>其他状态</th>
+                  <th>{t("日期")}</th>
+                  <th>{t("成功")}</th>
+                  <th>{t("失败")}</th>
+                  <th>{t("其他状态")}</th>
                   <th>Token</th>
-                  <th>成本</th>
+                  <th>{t("成本")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -433,18 +442,18 @@ export default function Overview() {
         </Col>
         <Col xs={24} lg={8}>
           <Card
-            title="成本趋势"
+            title={t("成本趋势")}
             style={{ height: "100%" }}
             extra={
               <span className="card-hint">
-                近 {range} 天，合计 {formatCost(rangeCost)}
+                {t("近 {range} 天，合计 {cost}", { range, cost: formatCost(rangeCost) })}
               </span>
             }
           >
             {hasRangeData ? (
               <Chart option={costTrend} style={{ height: 260 }} notMerge />
             ) : (
-              <EmptyState title="暂无成本数据" />
+              <EmptyState title={t("暂无成本数据")} />
             )}
           </Card>
         </Col>
@@ -453,7 +462,7 @@ export default function Overview() {
       <Row gutter={[16, 16]} style={{ marginTop: 16 }}>
         <Col xs={24} lg={16}>
           <Card
-            title="最近 Trace"
+            title={t("最近 Trace")}
             style={{ height: "100%" }}
             extra={
               <Space size={10} wrap>
@@ -462,12 +471,12 @@ export default function Overview() {
                   value={recentFilter}
                   onChange={(v) => setRecentFilter(v as RecentFilter)}
                   options={[
-                    { label: "全部", value: "all" },
-                    { label: "仅失败", value: "failed" },
-                    { label: "运行中", value: "running" },
+                    { label: t("全部"), value: "all" },
+                    { label: t("仅失败"), value: "failed" },
+                    { label: t("运行中"), value: "running" },
                   ]}
                 />
-                <Link to="/traces">查看全部</Link>
+                <Link to="/traces">{t("查看全部")}</Link>
               </Space>
             }
           >
@@ -490,10 +499,10 @@ export default function Overview() {
                   <EmptyState
                     title={
                       recentFilter === "all"
-                        ? "还没有 Trace"
+                        ? t("还没有 Trace")
                         : recentFilter === "failed"
-                          ? "最近没有失败的 Trace"
-                          : "最近没有运行中的 Trace"
+                          ? t("最近没有失败的 Trace")
+                          : t("最近没有运行中的 Trace")
                     }
                   />
                 ),
@@ -503,14 +512,14 @@ export default function Overview() {
         </Col>
         <Col xs={24} lg={8}>
           <Card
-            title="模型用量"
+            title={t("模型用量")}
             style={{ height: "100%" }}
-            extra={<span className="card-hint">按 Token 占比</span>}
+            extra={<span className="card-hint">{t("按 Token 占比")}</span>}
           >
             {modelRows.length === 0 ? (
               <EmptyState
-                title="还没有模型用量"
-                description="接入模型调用后，这里会显示 Token 占比。"
+                title={t("还没有模型用量")}
+                description={t("接入模型调用后，这里会显示 Token 占比。")}
               />
             ) : (
               <div className="model-list">
@@ -523,7 +532,7 @@ export default function Overview() {
                           style={{ background: model.color }}
                           aria-hidden
                         />
-                        {model.model_name}
+                        {model.model_name === "其他" ? t("其他") : model.model_name}
                       </span>
                       <span className="model-row__cost">
                         {formatCost(model.estimated_cost)}
@@ -532,7 +541,10 @@ export default function Overview() {
                     <div
                       className="model-row__track"
                       role="img"
-                      aria-label={`${model.model_name} 占 ${model.share.toFixed(0)}%`}
+                      aria-label={t("{name} 占 {share}%", {
+                        name: model.model_name === "其他" ? t("其他") : model.model_name,
+                        share: model.share.toFixed(0),
+                      })}
                     >
                       <span
                         className="model-row__fill"
@@ -543,8 +555,10 @@ export default function Overview() {
                       />
                     </div>
                     <div className="model-row__meta">
-                      {formatNumber(model.total_tokens)} tokens，占{" "}
-                      {model.share.toFixed(0)}%
+                      {t("{tokens} tokens，占 {share}%", {
+                        tokens: formatNumber(model.total_tokens),
+                        share: model.share.toFixed(0),
+                      })}
                     </div>
                   </div>
                 ))}

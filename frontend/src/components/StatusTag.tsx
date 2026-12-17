@@ -1,4 +1,5 @@
 import { Tooltip } from "antd";
+import { useI18n } from "../i18n";
 
 type StatusTone = "good" | "critical" | "brand" | "warning" | "muted";
 
@@ -18,12 +19,13 @@ const STATUS_META: Record<string, { tone: StatusTone; label: string }> = {
 
 /** 统一状态徽章：实心圆点 + 半透明语义底色；状态色与 span 系列色互不借用 */
 export function StatusBadge({ status }: { status: string }) {
+  const { t } = useI18n();
   const meta = STATUS_META[status] ?? { tone: "muted" as StatusTone, label: status };
   return (
     <Tooltip title={`status: ${status}`}>
       <span className={`status-badge status-badge--${meta.tone}`}>
         <span className="status-badge__dot" aria-hidden />
-        {meta.label}
+        {STATUS_META[status] ? t(meta.label) : meta.label}
       </span>
     </Tooltip>
   );

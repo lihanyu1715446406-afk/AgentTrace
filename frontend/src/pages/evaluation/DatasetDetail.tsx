@@ -35,20 +35,21 @@ import {
   LoadingSkeleton,
   PageError,
 } from "../../components/PageState";
+import { useI18n } from "../../i18n";
 import type {
   DatasetImportResult,
   EvaluationCase,
 } from "../../types/evaluation";
 import {
-  DIMENSION_LABELS,
-  SCENARIO_LABELS,
+  dimensionLabel,
+  scenarioLabel,
 } from "../../types/evaluation";
 import { CaseEditorModal } from "./components/CaseEditorModal";
 
 const JSON_EXAMPLE = `[
   {
     "case_id": "case-trace-001",
-    "query": "查询 trace tr-demo-001 的详情",
+    "query": "__QUERY__",
     "expected_task_type": "trace_analysis",
     "expected_tool_names": ["trace_query"],
     "expected_facts": ["tr-demo-001"],
@@ -59,6 +60,11 @@ const JSON_EXAMPLE = `[
 export default function EvaluationDatasetDetail() {
   const { datasetId = "" } = useParams();
   const navigate = useNavigate();
+  const { t } = useI18n();
+  const jsonExample = JSON_EXAMPLE.replace(
+    "__QUERY__",
+    t("查询 trace tr-demo-001 的详情")
+  );
   const { data, loading, refreshing, error, reload } = useAsync(
     () => getDataset(datasetId),
     [datasetId]
@@ -139,31 +145,31 @@ export default function EvaluationDatasetDetail() {
 
   const caseColumns = [
     {
-      title: "用例 ID",
+      title: t("用例 ID"),
       dataIndex: "case_id",
       key: "case_id",
       width: 170,
       ellipsis: true,
     },
     {
-      title: "输入",
+      title: t("输入"),
       dataIndex: "query",
       key: "query",
       ellipsis: true,
     },
     {
-      title: "场景",
+      title: t("场景"),
       dataIndex: "scenario_type",
       key: "scenario_type",
       width: 100,
       render: (value: string) => (
         <Tag color={value === "abnormal" ? "red" : value === "boundary" ? "gold" : "green"}>
-          {SCENARIO_LABELS[value] ?? value}
+          {scenarioLabel(value)}
         </Tag>
       ),
     },
     {
-      title: "评测维度",
+      title: t("评测维度"),
       dataIndex: "dimension_tags",
       key: "dimension_tags",
       width: 200,
@@ -171,13 +177,13 @@ export default function EvaluationDatasetDetail() {
         values.length
           ? values.map((value) => (
               <Tag key={value}>
-                {DIMENSION_LABELS[value as keyof typeof DIMENSION_LABELS] ?? value}
+                {dimensionLabel(value)}
               </Tag>
             ))
           : "-",
     },
     {
-      title: "期望工具",
+      title: t("期望工具"),
       dataIndex: "expected_tool_names",
       key: "expected_tool_names",
       width: 180,
@@ -187,25 +193,25 @@ export default function EvaluationDatasetDetail() {
           : "-",
     },
     {
-      title: "启用",
+      title: t("启用"),
       dataIndex: "enabled",
       key: "enabled",
       width: 70,
       render: (value: boolean) => (
-        <Tag color={value ? "green" : "default"}>{value ? "是" : "否"}</Tag>
+        <Tag color={value ? "green" : "default"}>{value ? t("是") : t("否")}</Tag>
       ),
     },
     {
-      title: "操作",
+      title: t("操作"),
       key: "actions",
       width: 120,
       render: (_: unknown, record: EvaluationCase) => (
         <Space size={0}>
           <Button size="small" type="link" onClick={() => openEditCase(record)}>
-            编辑
+            {t("编辑")}
           </Button>
           <Popconfirm
-            title="删除该用例？"
+            title={t("删除该用例？")}
             onConfirm={() => removeCase(record.case_id)}
           >
             <Button size="small" type="text" danger icon={<DeleteOutlined />} />
@@ -227,10 +233,10 @@ export default function EvaluationDatasetDetail() {
               icon={<ArrowLeftOutlined />}
               onClick={() => navigate("/evaluation/datasets")}
             >
-              返回
+              {t("返回")}
             </Button>
             <span>{data.dataset.name}</span>
-            <Tag>{data.dataset.case_count} 条用例</Tag>
+            <Tag>{t("{count} 条用例", { count: data.dataset.case_count })}</Tag>
           </Space>
         }
         extra={
@@ -240,13 +246,13 @@ export default function EvaluationDatasetDetail() {
               loading={loading || refreshing}
               onClick={reload}
             >
-              刷新
+              {t("刷新")}
             </Button>
             <Button
               icon={<ImportOutlined />}
               onClick={() => setImportOpen(true)}
             >
-              导入
+              {t("导入")}
             </Button>
             <Button
               icon={<DownloadOutlined />}
@@ -265,11 +271,11 @@ export default function EvaluationDatasetDetail() {
               CSV
             </Button>
             <Button type="primary" icon={<PlusOutlined />} onClick={openCreateCase}>
-              新增用例
+              {t("新增用例")}
             </Button>
             <Popconfirm
-              title="删除整个数据集？"
-              description="会删除全部用例；已完成的评测结果保留。"
+              title={t("删除整个数据集？")}
+              description={t("会删除全部用例；已完成的评测结果保留。")}
               onConfirm={removeDataset}
             >
               <Button danger type="text" icon={<DeleteOutlined />} />
@@ -278,7 +284,7 @@ export default function EvaluationDatasetDetail() {
         }
       />
         <p className="muted-inline" style={{ marginTop: 0 }}>
-          {data.dataset.description || "暂无说明"}
+          {data.dataset.description || t("暂无说明")}
         </p>
         {actionError && (
           <Alert
@@ -293,12 +299,12 @@ export default function EvaluationDatasetDetail() {
         <div className="explorer-toolbar">
           <Input
             allowClear
-            placeholder="按用例 ID 或输入搜索"
+            placeholder={t("按用例 ID 或输入搜索")}
             style={{ width: 280 }}
             value={keyword}
             onChange={(e) => setKeyword(e.target.value)}
           />
-          <span className="muted-inline tnum">共 {filteredCases.length} 条用例</span>
+          <span className="muted-inline tnum">{t("共 {count} 条用例", { count: filteredCases.length })}</span>
         </div>
         <Table<EvaluationCase>
           rowKey="case_id"
@@ -310,18 +316,18 @@ export default function EvaluationDatasetDetail() {
           locale={{
             emptyText: (
               <EmptyState
-                title="还没有用例"
-                description="手动新增用例，或通过「导入」批量粘贴 JSON / CSV。"
+                title={t("还没有用例")}
+                description={t("手动新增用例，或通过「导入」批量粘贴 JSON / CSV。")}
                 action={
                   <Space>
                     <Button type="primary" icon={<PlusOutlined />} onClick={openCreateCase}>
-                      新增用例
+                      {t("新增用例")}
                     </Button>
                     <Button
                       icon={<ImportOutlined />}
                       onClick={() => setImportOpen(true)}
                     >
-                      导入用例
+                      {t("导入用例")}
                     </Button>
                   </Space>
                 }
@@ -341,11 +347,11 @@ export default function EvaluationDatasetDetail() {
 
       <Modal
         open={importOpen}
-        title="导入用例"
+        title={t("导入用例")}
         width={720}
         onCancel={() => setImportOpen(false)}
         onOk={runImport}
-        okText="开始导入"
+        okText={t("开始导入")}
         confirmLoading={importing}
       >
         {actionError && (
@@ -360,7 +366,11 @@ export default function EvaluationDatasetDetail() {
           <Alert
             type={importResult.errors.length ? "warning" : "success"}
             showIcon
-            message={`导入完成：新增 ${importResult.created}，更新 ${importResult.updated}，跳过 ${importResult.skipped}`}
+            message={t("导入完成：新增 {created}，更新 {updated}，跳过 {skipped}", {
+              created: importResult.created,
+              updated: importResult.updated,
+              skipped: importResult.skipped,
+            })}
             description={
               importResult.errors.length ? (
                 <ul className="plain-list">
@@ -375,7 +385,7 @@ export default function EvaluationDatasetDetail() {
         )}
         <Row gutter={12}>
           <Col span={8}>
-            <div className="field-label">格式</div>
+            <div className="field-label">{t("格式")}</div>
             <Select
               style={{ width: "100%" }}
               value={importFormat}
@@ -387,7 +397,7 @@ export default function EvaluationDatasetDetail() {
             />
           </Col>
           <Col span={8}>
-            <div className="field-label">导入模式</div>
+            <div className="field-label">{t("导入模式")}</div>
             <Select
               style={{ width: "100%" }}
               value={importMode}
@@ -395,24 +405,24 @@ export default function EvaluationDatasetDetail() {
                 setImportMode(value as "upsert" | "append")
               }
               options={[
-                { value: "upsert", label: "按 case_id 更新/新增" },
-                { value: "append", label: "仅追加新用例" },
+                { value: "upsert", label: t("按 case_id 更新/新增") },
+                { value: "append", label: t("仅追加新用例") },
               ]}
             />
           </Col>
           <Col span={8}>
-            <div className="field-label">示例</div>
+            <div className="field-label">{t("示例")}</div>
             <Button
               onClick={() => {
                 setImportFormat("json");
-                setImportContent(JSON_EXAMPLE);
+                setImportContent(jsonExample);
               }}
             >
-              填入 JSON 示例
+              {t("填入 JSON 示例")}
             </Button>
           </Col>
         </Row>
-        <div className="field-label">内容</div>
+        <div className="field-label">{t("内容")}</div>
         <Input.TextArea
           rows={12}
           className="mono-input"
@@ -420,8 +430,8 @@ export default function EvaluationDatasetDetail() {
           onChange={(e) => setImportContent(e.target.value)}
           placeholder={
             importFormat === "json"
-              ? 'JSON 数组，或 {"cases":[...]}'
-              : "CSV 表头：case_id,query,expected_task_type,expected_tool_names,expected_facts,scenario_type,..."
+              ? t("JSON 数组，或 {\"cases\":[...]}")
+              : t("CSV 表头：case_id,query,expected_task_type,expected_tool_names,expected_facts,scenario_type,...")
           }
         />
       </Modal>

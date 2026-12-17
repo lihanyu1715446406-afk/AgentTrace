@@ -6,6 +6,7 @@ import {
   DownOutlined,
   UpOutlined,
 } from "@ant-design/icons";
+import { useI18n } from "../i18n";
 
 export interface JsonViewerProps {
   label: string;
@@ -90,8 +91,9 @@ export function JsonViewer({
   label,
   value,
   collapseAfter = 24,
-  emptyText = "无",
+  emptyText,
 }: JsonViewerProps) {
+  const { t } = useI18n();
   const { text, isJson } = useMemo(() => renderValue(value), [value]);
   const [copied, setCopied] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -135,7 +137,7 @@ export function JsonViewer({
               aria-expanded={!collapsed}
               aria-controls={contentId}
             >
-              {collapsed ? `展开全部（${lineCount} 行）` : "收起"}
+              {collapsed ? t("展开全部（{lines} 行）", { lines: lineCount }) : t("收起")}
             </Button>
           )}
           {text && (
@@ -145,7 +147,7 @@ export function JsonViewer({
               icon={copied ? <CheckOutlined /> : <CopyOutlined />}
               onClick={copy}
             >
-              {copied ? "已复制" : "复制"}
+              {copied ? t("已复制") : t("复制")}
             </Button>
           )}
         </span>
@@ -165,7 +167,7 @@ export function JsonViewer({
           {collapsed && <div className="json-block__fade" aria-hidden />}
         </div>
       ) : (
-        <div className="json-block__empty">{emptyText}</div>
+        <div className="json-block__empty">{emptyText ?? t("无")}</div>
       )}
     </div>
   );

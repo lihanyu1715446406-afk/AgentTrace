@@ -1,14 +1,44 @@
 // 全局展示格式化：数字、耗时、成本、时间。
 // 规则集中在这里，避免各页面各写一套（0.00030000 / 20000 / toLocaleString 混杂）。
 
-const numberFormatter = new Intl.NumberFormat("zh-CN");
-const compactFormatter = new Intl.NumberFormat("zh-CN", {
-  notation: "compact",
-  maximumFractionDigits: 1,
-});
-const relativeFormatter = new Intl.RelativeTimeFormat("zh-CN", {
-  numeric: "auto",
-});
+import { getIntlLocale, translate } from "../i18n";
+
+const numberFormatters = new Map<string, Intl.NumberFormat>();
+const compactFormatters = new Map<string, Intl.NumberFormat>();
+const relativeFormatters = new Map<string, Intl.RelativeTimeFormat>();
+
+function numberFormatter(): Intl.NumberFormat {
+  const locale = getIntlLocale();
+  let formatter = numberFormatters.get(locale);
+  if (!formatter) {
+    formatter = new Intl.NumberFormat(locale);
+    numberFormatters.set(locale, formatter);
+  }
+  return formatter;
+}
+
+function compactFormatter(): Intl.NumberFormat {
+  const locale = getIntlLocale();
+  let formatter = compactFormatters.get(locale);
+  if (!formatter) {
+    formatter = new Intl.NumberFormat(locale, {
+      notation: "compact",
+      maximumFractionDigits: 1,
+    });
+    compactFormatters.set(locale, formatter);
+  }
+  return formatter;
+}
+
+function relativeFormatter(): Intl.RelativeTimeFormat {
+  const locale = getIntlLocale();
+  let formatter = relativeFormatters.get(locale);
+  if (!formatter) {
+    formatter = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
+    relativeFormatters.set(locale, formatter);
+  }
+  return formatter;
+}
 
 function isNum(v: unknown): v is number {
   return typeof v === "number" && Number.isFinite(v);
@@ -26,13 +56,13 @@ function toNum(v: unknown): number | null {
 
 export function formatNumber(value: number | null | undefined): string {
   if (!isNum(value)) return "-";
-  return numberFormatter.format(value);
+  return numberFormatter().format(value);
 }
 
 export function formatCompactNumber(value: number | null | undefined): string {
   if (!isNum(value)) return "-";
-  if (Math.abs(value) < 1000) return numberFormatter.format(value);
-  return compactFormatter.format(value);
+  if (Math.abs(value) < 1000) return numberFormatter().format(value);
+  return compactFormatter().format(value);
 }
 
 /** 毫秒 → 人类可读耗时：850 ms / 20.0 s / 1 min 20 s / 1 h 5 min */
@@ -105,10 +135,10 @@ export function formatRelativeTime(iso: string | null | undefined): string {
   if (Number.isNaN(t)) return iso;
   const diff = t - Date.now();
   const abs = Math.abs(diff);
-  if (abs < 45_000) return "刚刚";
-  if (abs < 3_600_000) return relativeFormatter.format(Math.round(diff / 60_000), "minute");
-  if (abs < 86_400_000) return relativeFormatter.format(Math.round(diff / 3_600_000), "hour");
-  if (abs < 30 * 86_400_000) return relativeFormatter.format(Math.round(diff / 86_400_000), "day");
+  if (abs < 45_000) return translate("刚刚");
+  if (abs < 3_600_000) return relativeFormatter().format(Math.round(diff / 60_000), "minute");
+  if (abs < 86_400_000) return relativeFormatter().format(Math.round(diff / 3_600_000), "hour");
+  if (abs < 30 * 86_400_000) return relativeFormatter().format(Math.round(diff / 86_400_000), "day");
   return formatDate(iso);
 }
 

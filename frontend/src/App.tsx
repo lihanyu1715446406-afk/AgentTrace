@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { Button, Drawer, Layout, Menu, Spin, Tooltip, type MenuProps } from "antd";
 import {
   ApartmentOutlined,
@@ -15,9 +15,11 @@ import {
 } from "@ant-design/icons";
 import { Link, Route, Routes, useLocation } from "react-router-dom";
 import { ProjectSwitcher } from "./components/ProjectSwitcher";
+import { LanguageSwitcher } from "./components/LanguageSwitcher";
 import { CommandPalette } from "./components/CommandPalette";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { useTheme } from "./context/ThemeContext";
+import { useI18n } from "./i18n";
 
 // 按路由懒加载页面：首屏只下载总览，其余页面（及其依赖，如 echarts）按需加载。
 const Overview = lazy(() => import("./pages/Overview"));
@@ -39,61 +41,11 @@ const { Sider, Header, Content } = Layout;
 
 const SIDER_KEY = "agenttrace_sider_collapsed";
 
-const navigationItems = [
-  { key: "/", icon: <DashboardOutlined />, label: <Link to="/">总览</Link> },
-  {
-    key: "/traces",
-    icon: <ApartmentOutlined />,
-    label: <Link to="/traces">Trace 浏览器</Link>,
-  },
-  { key: "/diagnose", icon: <RobotOutlined />, label: <Link to="/diagnose">AI 诊断</Link> },
-  { key: "/knowledge", icon: <BookOutlined />, label: <Link to="/knowledge">知识库</Link> },
-  { key: "/evaluation", icon: <ExperimentOutlined />, label: <Link to="/evaluation">评估</Link> },
-];
-
-const menuItems: MenuProps["items"] = [
-  { type: "group", key: "observe", label: "观测", children: navigationItems.slice(0, 2) },
-  { type: "group", key: "diagnosis", label: "诊断与知识", children: navigationItems.slice(2, 4) },
-  { type: "group", key: "evaluate", label: "评测", children: navigationItems.slice(4) },
-];
-
-const PAGE_TITLES: Array<{ match: (p: string) => boolean; title: string; parent?: { to: string; label: string } }> = [
-  {
-    match: (p) => p.startsWith("/traces/"),
-    title: "Trace 详情",
-    parent: { to: "/traces", label: "Trace 浏览器" },
-  },
-  { match: (p) => p.startsWith("/traces"), title: "Trace 浏览器" },
-  { match: (p) => p.startsWith("/diagnose"), title: "AI 诊断" },
-  { match: (p) => p.startsWith("/knowledge"), title: "知识库" },
-  {
-    match: (p) => p.startsWith("/evaluation/tasks/"),
-    title: "评测报告",
-    parent: { to: "/evaluation/tasks", label: "评测任务" },
-  },
-  {
-    match: (p) => p.startsWith("/evaluation/tasks"),
-    title: "评测任务",
-    parent: { to: "/evaluation", label: "评测中心" },
-  },
-  {
-    match: (p) => p.startsWith("/evaluation/datasets/"),
-    title: "评测数据集",
-    parent: { to: "/evaluation/datasets", label: "数据集" },
-  },
-  {
-    match: (p) => p.startsWith("/evaluation/datasets"),
-    title: "数据集",
-    parent: { to: "/evaluation", label: "评测中心" },
-  },
-  {
-    match: (p) => p.startsWith("/evaluation/compare"),
-    title: "版本对比",
-    parent: { to: "/evaluation", label: "评测中心" },
-  },
-  { match: (p) => p.startsWith("/evaluation"), title: "评测总览" },
-  { match: () => true, title: "总览" },
-];
+interface PageTitle {
+  match: (path: string) => boolean;
+  title: string;
+  parent?: { to: string; label: string };
+}
 
 function readCollapsed(): boolean {
   try {
@@ -103,7 +55,72 @@ function readCollapsed(): boolean {
   }
 }
 
+/** 导航与页面标题依赖当前语言，语言切换后整体重新计算 */
+function useNavigation() {
+  const { t } = useI18n();
+  return useMemo(() => {
+    const navigationItems = [
+      { key: "/", icon: <DashboardOutlined />, label: <Link to="/">{t("总览")}</Link> },
+      {
+        key: "/traces",
+        icon: <ApartmentOutlined />,
+        label: <Link to="/traces">{t("Trace 浏览器")}</Link>,
+      },
+      { key: "/diagnose", icon: <RobotOutlined />, label: <Link to="/diagnose">{t("AI 诊断")}</Link> },
+      { key: "/knowledge", icon: <BookOutlined />, label: <Link to="/knowledge">{t("知识库")}</Link> },
+      { key: "/evaluation", icon: <ExperimentOutlined />, label: <Link to="/evaluation">{t("评估")}</Link> },
+    ];
+
+    const menuItems: MenuProps["items"] = [
+      { type: "group", key: "observe", label: t("观测"), children: navigationItems.slice(0, 2) },
+      { type: "group", key: "diagnosis", label: t("诊断与知识"), children: navigationItems.slice(2, 4) },
+      { type: "group", key: "evaluate", label: t("评测"), children: navigationItems.slice(4) },
+    ];
+
+    const pageTitles: PageTitle[] = [
+      {
+        match: (p) => p.startsWith("/traces/"),
+        title: t("Trace 详情"),
+        parent: { to: "/traces", label: t("Trace 浏览器") },
+      },
+      { match: (p) => p.startsWith("/traces"), title: t("Trace 浏览器") },
+      { match: (p) => p.startsWith("/diagnose"), title: t("AI 诊断") },
+      { match: (p) => p.startsWith("/knowledge"), title: t("知识库") },
+      {
+        match: (p) => p.startsWith("/evaluation/tasks/"),
+        title: t("评测报告"),
+        parent: { to: "/evaluation/tasks", label: t("评测任务") },
+      },
+      {
+        match: (p) => p.startsWith("/evaluation/tasks"),
+        title: t("评测任务"),
+        parent: { to: "/evaluation", label: t("评测中心") },
+      },
+      {
+        match: (p) => p.startsWith("/evaluation/datasets/"),
+        title: t("评测数据集"),
+        parent: { to: "/evaluation/datasets", label: t("数据集") },
+      },
+      {
+        match: (p) => p.startsWith("/evaluation/datasets"),
+        title: t("数据集"),
+        parent: { to: "/evaluation", label: t("评测中心") },
+      },
+      {
+        match: (p) => p.startsWith("/evaluation/compare"),
+        title: t("版本对比"),
+        parent: { to: "/evaluation", label: t("评测中心") },
+      },
+      { match: (p) => p.startsWith("/evaluation"), title: t("评测总览") },
+      { match: () => true, title: t("总览") },
+    ];
+
+    return { menuItems, pageTitles };
+  }, [t]);
+}
+
 function Brand({ collapsed = false }: { collapsed?: boolean }) {
+  const { t } = useI18n();
   return (
     <div className={`app-brand${collapsed ? " app-brand--collapsed" : ""}`}>
       <span className="app-brand__mark" aria-hidden>
@@ -112,7 +129,7 @@ function Brand({ collapsed = false }: { collapsed?: boolean }) {
       {!collapsed && (
         <div>
           <div className="app-brand__name">AgentTrace</div>
-          <div className="app-brand__sub">Agent 自主诊断与优化平台</div>
+          <div className="app-brand__sub">{t("Agent 自主诊断与优化平台")}</div>
         </div>
       )}
     </div>
@@ -127,29 +144,31 @@ function SiderFoot({
   onToggleCollapse?: () => void;
 }) {
   const { isDark, toggle } = useTheme();
+  const { t } = useI18n();
+  const themeLabel = isDark ? t("切换到浅色模式") : t("切换到深色模式");
   return (
     <div className={`app-sider__foot${collapsed ? " app-sider__foot--collapsed" : ""}`}>
-      <Tooltip title={isDark ? "切换到浅色模式" : "切换到深色模式"} placement="right">
+      <Tooltip title={themeLabel} placement="right">
         <Button
           type="text"
           className="sider-action"
           icon={isDark ? <SunOutlined /> : <MoonOutlined />}
           onClick={toggle}
-          aria-label={isDark ? "切换到浅色模式" : "切换到深色模式"}
+          aria-label={themeLabel}
         >
-          {!collapsed && <span>{isDark ? "浅色模式" : "深色模式"}</span>}
+          {!collapsed && <span>{isDark ? t("浅色模式") : t("深色模式")}</span>}
         </Button>
       </Tooltip>
       {onToggleCollapse && (
-        <Tooltip title={collapsed ? "展开侧栏" : "收起侧栏"} placement="right">
+        <Tooltip title={collapsed ? t("展开侧栏") : t("收起侧栏")} placement="right">
           <Button
             type="text"
             className="sider-action"
             icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
             onClick={onToggleCollapse}
-            aria-label={collapsed ? "展开侧栏" : "收起侧栏"}
+            aria-label={collapsed ? t("展开侧栏") : t("收起侧栏")}
           >
-            {!collapsed && <span>收起侧栏</span>}
+            {!collapsed && <span>{t("收起侧栏")}</span>}
           </Button>
         </Tooltip>
       )}
@@ -159,6 +178,8 @@ function SiderFoot({
 
 export default function App() {
   const location = useLocation();
+  const { t } = useI18n();
+  const { menuItems, pageTitles } = useNavigation();
   const [navOpen, setNavOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(readCollapsed);
@@ -175,7 +196,7 @@ export default function App() {
     ["/traces", "/evaluation"].find((prefix) =>
       location.pathname.startsWith(prefix)
     ) ?? location.pathname;
-  const page = PAGE_TITLES.find((p) => p.match(location.pathname)) ?? PAGE_TITLES[0];
+  const page = pageTitles.find((p) => p.match(location.pathname)) ?? pageTitles[0];
   const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/i.test(navigator.platform);
   const shortcut = isMac ? "⌘ K" : "Ctrl K";
 
@@ -210,7 +231,7 @@ export default function App() {
               className="mobile-nav-btn"
               type="text"
               icon={<MenuOutlined />}
-              aria-label="打开导航"
+              aria-label={t("打开导航")}
               onClick={() => setNavOpen(true)}
             />
             <div className="app-header__titles">
@@ -232,11 +253,12 @@ export default function App() {
               className="cmd-trigger"
               icon={<SearchOutlined />}
               onClick={() => setPaletteOpen(true)}
-              aria-label={`打开命令面板（${shortcut}）`}
+              aria-label={t("打开命令面板（{shortcut}）", { shortcut })}
             >
-              <span className="cmd-trigger__label">搜索</span>
+              <span className="cmd-trigger__label">{t("搜索")}</span>
               <kbd className="cmd-trigger__kbd">{shortcut}</kbd>
             </Button>
+            <LanguageSwitcher />
             <ProjectSwitcher />
           </div>
         </Header>

@@ -1,5 +1,7 @@
 // Evaluation Center 与后端 schemas/evaluation_center.py 一一对应。
 
+import { translate } from "../i18n";
+
 export type EvaluationDimensionKey =
   | "task_completion"
   | "tool_calling"
@@ -77,6 +79,49 @@ export const TOOL_OPTIONS = [
   { value: "knowledge_search", label: "knowledge_search（知识检索）" },
   { value: "memory_search", label: "memory_search（记忆检索）" },
 ];
+
+// ---- 语言相关的展示辅助 ----
+// 常量表保留中文原文作为翻译 key；渲染时经 translate() 输出当前语言。
+// Agent 名称属于产品标识，保持英文原文。
+
+export function dimensionLabel(key: string): string {
+  return translate(DIMENSION_LABELS[key as EvaluationDimensionKey] ?? key);
+}
+
+export function agentLabel(kind: string): string {
+  return AGENT_LABELS[kind] ?? kind;
+}
+
+export function taskStatusLabel(status: string): string {
+  return translate(TASK_STATUS_LABELS[status] ?? status);
+}
+
+export function caseStatusLabel(status: string): string {
+  return translate(CASE_STATUS_LABELS[status] ?? status);
+}
+
+export function scenarioLabel(value: string): string {
+  return translate(SCENARIO_LABELS[value] ?? value);
+}
+
+/** 任务状态筛选选项（全部状态 + 各状态），供 Select 使用 */
+export function taskStatusOptions(): Array<{ value: string; label: string }> {
+  return [
+    { value: "", label: translate("全部状态") },
+    ...Object.entries(TASK_STATUS_LABELS).map(([value, label]) => ({
+      value,
+      label: translate(label),
+    })),
+  ];
+}
+
+/** 工具选项，标签随语言切换 */
+export function toolOptions(): Array<{ value: string; label: string }> {
+  return TOOL_OPTIONS.map((option) => ({
+    value: option.value,
+    label: translate(option.label),
+  }));
+}
 
 export interface MetricScore {
   key: string;

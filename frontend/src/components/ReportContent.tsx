@@ -1,5 +1,6 @@
 import { Fragment, type ReactNode } from "react";
 import { Link } from "react-router-dom";
+import { useI18n } from "../i18n";
 
 /** 只生成 React 文本节点和站内链接，不执行报告中的 HTML 或外部 URL。 */
 export function TraceLinks({ text }: { text: string }) {
@@ -21,6 +22,7 @@ function inline(text: string): ReactNode {
 }
 
 export function ReportContent({ text }: { text: string }) {
+  const { t } = useI18n();
   const lines = text.replace(/\r\n?/g, "\n").split("\n");
   const blocks: ReactNode[] = [];
   let index = 0;
@@ -61,5 +63,5 @@ export function ReportContent({ text }: { text: string }) {
     }
     blocks.push(<p key={key}>{inline(paragraph.join("\n"))}</p>);
   }
-  return <div className="report-content">{blocks.length ? blocks : <p className="muted-inline">暂无报告正文</p>}</div>;
+  return <div className="report-content">{blocks.length ? blocks : <p className="muted-inline">{t("暂无报告正文")}</p>}</div>;
 }

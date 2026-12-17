@@ -9,15 +9,28 @@ import {
   type ThemeConfig,
 } from "antd";
 import zhCN from "antd/locale/zh_CN";
+import enUS from "antd/locale/en_US";
+import jaJP from "antd/locale/ja_JP";
+import koKR from "antd/locale/ko_KR";
+import type { Locale as AntdLocale } from "antd/es/locale";
 import App from "./App";
 import { ProjectProvider } from "./context/ProjectContext";
 import { ThemeProvider, useTheme, type ThemeMode } from "./context/ThemeContext";
+import { I18nProvider, useI18n, type Locale } from "./i18n";
 import "antd/dist/reset.css";
 import "./styles/tokens.css";
 import "./styles/app.css";
 
 const FONT_FAMILY =
   '"Inter", system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif';
+
+// Ant Design 组件语言（分页、空状态、弹窗按钮等）跟随全局界面语言。
+const ANTD_LOCALES: Record<Locale, AntdLocale> = {
+  "zh-CN": zhCN,
+  "en-US": enUS,
+  "ja-JP": jaJP,
+  "ko-KR": koKR,
+};
 
 // Ant Design 5 令牌与 tokens.css 保持同一套语义色：
 // 品牌色、状态色与 span 系列色互相独立，状态语义不借用系列色。
@@ -74,11 +87,12 @@ function buildTheme(mode: ThemeMode): ThemeConfig {
 
 function ThemedRoot() {
   const { mode } = useTheme();
+  const { locale } = useI18n();
   const themeConfig = useMemo(() => buildTheme(mode), [mode]);
 
   return (
     <ConfigProvider
-      locale={zhCN}
+      locale={ANTD_LOCALES[locale]}
       theme={themeConfig}
       button={{ autoInsertSpace: false }}
     >
@@ -95,8 +109,10 @@ function ThemedRoot() {
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
-    <ThemeProvider>
-      <ThemedRoot />
-    </ThemeProvider>
+    <I18nProvider>
+      <ThemeProvider>
+        <ThemedRoot />
+      </ThemeProvider>
+    </I18nProvider>
   </React.StrictMode>
 );

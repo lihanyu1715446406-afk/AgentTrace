@@ -21,6 +21,7 @@ import {
 } from "../../components/PageState";
 import { PageHeader } from "../../components/PageHeader";
 import { TimeText } from "../../components/TimeText";
+import { useI18n } from "../../i18n";
 import type {
   AgentCatalogItem,
   ComparisonRun,
@@ -29,7 +30,8 @@ import type {
 import {
   AGENT_LABELS,
   DIMENSION_KEYS,
-  DIMENSION_LABELS,
+  agentLabel,
+  dimensionLabel,
 } from "../../types/evaluation";
 import {
   FONT,
@@ -40,7 +42,7 @@ import {
 } from "./charts";
 
 function runLabel(run: ComparisonRun): string {
-  return `${run.name}（${run.agent_version}）`;
+  return `${run.name} (${run.agent_version})`;
 }
 
 function trendTimeLabel(value: string | null): string {
@@ -55,6 +57,7 @@ function trendTimeLabel(value: string | null): string {
 
 export default function EvaluationCompare() {
   const palette = useChartPalette();
+  const { t } = useI18n();
   const tasksState = useAsync(() => listEvaluationTasks({ status: "completed", limit: 100 }));
   const datasetsState = useAsync<DatasetSummary[]>(listDatasets);
   const agentsState = useAsync<AgentCatalogItem[]>(getAgentCatalog);
@@ -110,14 +113,14 @@ export default function EvaluationCompare() {
 
   const taskOptions = tasks.map((task) => ({
     value: task.task_id,
-    label: `${task.name} · ${task.agent_version} · ${task.agent_model}（${formatScore(
+    label: `${task.name} · ${task.agent_version} · ${task.agent_model} (${formatScore(
       task.overall_score
-    )}）`,
+    )})`,
   }));
 
   const barOption = useMemo(() => {
     if (!comparison?.runs.length) return null;
-    const categories = [...DIMENSION_KEYS.map((key) => DIMENSION_LABELS[key]), "综合"];
+    const categories = [...DIMENSION_KEYS.map((key) => dimensionLabel(key)), t("综合")];
     return {
       animationDuration: 400,
       textStyle: { fontFamily: FONT, color: palette.text },
@@ -163,27 +166,27 @@ export default function EvaluationCompare() {
         },
       })),
     };
-  }, [comparison, palette]);
+  }, [comparison, palette, t]);
 
   const trendOption = useMemo(() => {
     if (!trend.length) return null;
     const config = {
       score: {
-        label: "综合分",
+        label: t("综合分"),
         data: trend.map((point) => point.overall_score ?? null),
         max: 100,
         axisFormatter: undefined,
         valueFormatter: (value: number) => formatScore(value),
       },
       latency: {
-        label: "平均耗时",
+        label: t("平均耗时"),
         data: trend.map((point) => point.avg_duration_ms ?? null),
         max: undefined,
         axisFormatter: (value: number) => formatDuration(value),
         valueFormatter: (value: number) => formatDuration(value),
       },
       cost: {
-        label: "总成本",
+        label: t("总成本"),
         data: trend.map((point) => point.total_cost ?? null),
         max: undefined,
         axisFormatter: (value: number) => formatCost(value),
@@ -204,10 +207,10 @@ export default function EvaluationCompare() {
           return [
             point.name,
             `${point.agent_version} · ${point.agent_model}`,
-            `综合分：${formatScore(point.overall_score)}`,
-            `通过率：${formatPercent(point.pass_rate)}`,
-            `平均耗时：${formatDuration(point.avg_duration_ms)}`,
-            `总成本：${formatCost(point.total_cost)}`,
+            `${t("综合分")}: ${formatScore(point.overall_score)}`,
+            `${t("通过率")}: ${formatPercent(point.pass_rate)}`,
+            `${t("平均耗时")}: ${formatDuration(point.avg_duration_ms)}`,
+            `${t("总成本")}: ${formatCost(point.total_cost)}`,
           ].join("<br/>");
         },
       },
@@ -252,11 +255,11 @@ export default function EvaluationCompare() {
         },
       ],
     };
-  }, [palette, trend, trendMetric]);
+  }, [palette, trend, trendMetric, t]);
 
   const comparisonColumns = [
     {
-      title: "评测",
+      title: t("评测"),
       key: "run",
       fixed: "left" as const,
       width: 240,
@@ -264,14 +267,14 @@ export default function EvaluationCompare() {
         <div>
           <div>{run.name}</div>
           <div className="muted-inline">
-            {AGENT_LABELS[run.agent_kind] ?? run.agent_kind} · {run.agent_version} ·{" "}
+            {agentLabel(run.agent_kind)} · {run.agent_version} ·{" "}
             {run.agent_model}
           </div>
         </div>
       ),
     },
     {
-      title: "综合分",
+      title: t("综合分"),
       dataIndex: "overall_score",
       key: "overall_score",
       width: 90,
@@ -281,7 +284,7 @@ export default function EvaluationCompare() {
       ),
     },
     {
-      title: "通过率",
+      title: t("通过率"),
       dataIndex: "pass_rate",
       key: "pass_rate",
       width: 90,
@@ -289,7 +292,7 @@ export default function EvaluationCompare() {
       render: (value: number | null) => formatPercent(value),
     },
     ...DIMENSION_KEYS.map((key) => ({
-      title: DIMENSION_LABELS[key],
+      title: dimensionLabel(key),
       key,
       width: 110,
       align: "right" as const,
@@ -308,7 +311,7 @@ export default function EvaluationCompare() {
       },
     })),
     {
-      title: "完成时间",
+      title: t("完成时间"),
       dataIndex: "completed_at",
       key: "completed_at",
       width: 120,
@@ -318,7 +321,7 @@ export default function EvaluationCompare() {
 
   const performanceColumns = [
     {
-      title: "评测",
+      title: t("评测"),
       key: "run",
       width: 220,
       render: (_: unknown, run: ComparisonRun) => (
@@ -331,7 +334,7 @@ export default function EvaluationCompare() {
       ),
     },
     {
-      title: "平均耗时",
+      title: t("平均耗时"),
       key: "avg",
       width: 110,
       align: "right" as const,
@@ -339,7 +342,7 @@ export default function EvaluationCompare() {
         formatDuration(run.performance.avg_duration_ms),
     },
     {
-      title: "P95 耗时",
+      title: t("P95 耗时"),
       key: "p95",
       width: 110,
       align: "right" as const,
@@ -355,7 +358,7 @@ export default function EvaluationCompare() {
         formatNumber(run.performance.total_tokens),
     },
     {
-      title: "总成本",
+      title: t("总成本"),
       key: "cost",
       width: 100,
       align: "right" as const,
@@ -373,8 +376,8 @@ export default function EvaluationCompare() {
   return (
     <div>
       <PageHeader
-        title="版本对比"
-        description="选择至少两个已完成任务，比较不同 Agent 版本、模型或 Prompt 的评分、耗时与成本差异。"
+        title={t("版本对比")}
+        description={t("选择至少两个已完成任务，比较不同 Agent 版本、模型或 Prompt 的评分、耗时与成本差异。")}
       />
       <Card>
         <div className="explorer-toolbar">
@@ -382,21 +385,21 @@ export default function EvaluationCompare() {
             mode="multiple"
             style={{ width: 480, maxWidth: "100%" }}
             maxTagCount="responsive"
-            placeholder="选择至少两个已完成评测任务（建议同一数据集）"
+            placeholder={t("选择至少两个已完成评测任务（建议同一数据集）")}
             value={selectedIds}
             onChange={(value: string[]) => update({ tasks: value.join(",") })}
-            aria-label="选择对比任务"
+            aria-label={t("选择对比任务")}
             options={taskOptions}
           />
           <span className="muted-inline">
-            对比要求：同一数据集、同一维度权重；否则会标记为不可比。
+            {t("对比要求：同一数据集、同一维度权重；否则会标记为不可比。")}
           </span>
         </div>
 
         {selectedIds.length < 2 ? (
           <EmptyState
-            title="至少选择两个已完成任务"
-            description="用于对比不同 Agent 版本、模型或 Prompt 的评分差异。"
+            title={t("至少选择两个已完成任务")}
+            description={t("用于对比不同 Agent 版本、模型或 Prompt 的评分差异。")}
           />
         ) : comparisonState.loading && !comparison ? (
           <PageLoading rows={6} />
@@ -411,8 +414,8 @@ export default function EvaluationCompare() {
               <Alert
                 type="warning"
                 showIcon
-                message="这些任务不可直接对比"
-                description={comparison.reasons.join("；")}
+                message={t("这些任务不可直接对比")}
+                description={comparison.reasons.join("; ")}
                 style={{ marginBottom: 12 }}
               />
             )}
@@ -420,20 +423,22 @@ export default function EvaluationCompare() {
               <Alert
                 type="info"
                 showIcon
-                message="对比提示"
-                description={comparison.warnings.join("；")}
+                message={t("对比提示")}
+                description={comparison.warnings.join("; ")}
                 style={{ marginBottom: 12 }}
               />
             )}
             <Space wrap style={{ marginBottom: 12 }}>
               {comparison.dataset_name && (
-                <Tag>数据集：{comparison.dataset_name}</Tag>
+                <Tag>{t("数据集：{name}", { name: comparison.dataset_name })}</Tag>
               )}
               {comparison.best_run_id && (
                 <Tag color="green">
-                  最高分：
-                  {comparison.runs.find((run) => run.task_id === comparison.best_run_id)
-                    ?.name ?? comparison.best_run_id}
+                  {t("最高分：{name}", {
+                    name:
+                      comparison.runs.find((run) => run.task_id === comparison.best_run_id)
+                        ?.name ?? comparison.best_run_id,
+                  })}
                 </Tag>
               )}
             </Space>
@@ -441,11 +446,11 @@ export default function EvaluationCompare() {
               <div>
                 <Chart option={barOption} style={{ height: 340 }} notMerge />
                 <div className="chart-note">
-                  N/A 维度留空，具体得分与 N/A 原因以表格为准。
+                  {t("N/A 维度留空，具体得分与 N/A 原因以表格为准。")}
                 </div>
               </div>
             ) : (
-              <EmptyState title="暂无可对比的图表数据" />
+              <EmptyState title={t("暂无可对比的图表数据")} />
             )}
             <Table<ComparisonRun>
               rowKey="task_id"
@@ -456,7 +461,7 @@ export default function EvaluationCompare() {
               scroll={{ x: 1350 }}
               style={{ marginTop: 16 }}
             />
-            <div className="section-title">性能与成本</div>
+            <div className="section-title">{t("性能与成本")}</div>
             <Table<ComparisonRun>
               rowKey="task_id"
               columns={performanceColumns}
@@ -470,7 +475,7 @@ export default function EvaluationCompare() {
       </Card>
 
       <Card
-        title="历史趋势"
+        title={t("历史趋势")}
         style={{ marginTop: 16 }}
         extra={
           <Space wrap>
@@ -481,18 +486,18 @@ export default function EvaluationCompare() {
                 update({ metric: String(value) })
               }
               options={[
-                { label: "综合分", value: "score" },
-                { label: "平均耗时", value: "latency" },
-                { label: "总成本", value: "cost" },
+                { label: t("综合分"), value: "score" },
+                { label: t("平均耗时"), value: "latency" },
+                { label: t("总成本"), value: "cost" },
               ]}
             />
             <Select
               allowClear
               style={{ width: 200 }}
-              placeholder="全部数据集"
+              placeholder={t("全部数据集")}
               value={trendDatasetId}
               onChange={(value) => update({ dataset_id: value ?? "" })}
-              aria-label="趋势数据集筛选"
+              aria-label={t("趋势数据集筛选")}
               options={datasets.map((dataset) => ({
                 value: dataset.dataset_id,
                 label: dataset.name,
@@ -501,15 +506,15 @@ export default function EvaluationCompare() {
             <Select
               allowClear
               style={{ width: 190 }}
-              placeholder="全部 Agent"
+              placeholder={t("全部 Agent")}
               value={trendAgentKind}
               onChange={(value) => update({ agent_kind: value })}
-              aria-label="趋势 Agent 筛选"
+              aria-label={t("趋势 Agent 筛选")}
               options={(agents.length
                 ? agents
-                : Object.entries(AGENT_LABELS).map(([kind, label]) => ({
+                : Object.keys(AGENT_LABELS).map((kind) => ({
                     kind,
-                    label,
+                    label: agentLabel(kind),
                     description: "",
                     default_tools: [],
                     supports_planning: false,
@@ -526,7 +531,7 @@ export default function EvaluationCompare() {
         ) : trendOption ? (
           <Chart option={trendOption} style={{ height: 280 }} notMerge />
         ) : (
-          <EmptyState title="暂无历史数据" />
+          <EmptyState title={t("暂无历史数据")} />
         )}
       </Card>
     </div>
